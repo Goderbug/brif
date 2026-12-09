@@ -1,0 +1,83 @@
+<p align="center">
+  <img src="./assets/brif-readme-banner.svg" alt="brif — Compound your clarity." width="100%" />
+</p>
+
+<p align="center">
+  <strong>Compound your clarity.</strong><br/>
+  An append-only decision log & auditable rules side pane for AI coding sessions (<a href="https://modelcontextprotocol.io/">MCP</a> / SEP-1865 MCP App).
+</p>
+
+<p align="center">
+  English · <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
+---
+
+## Why brif?
+
+Long AI coding conversations drift. Ten screens into a session, confirmed decisions get buried, AI silently injects unverified assumptions, and you repeat the same *"please don't do X"* rules over and over.
+
+**brif** is not another 5-field PRD form or a duplicate chatbox. It sits quietly beside your chat as a **minimal append-only decision stream**:
+
+1. **Keep confirmed decisions in view (`+`)** — Pin settled choices and dropped options (`×` with shift & reason) so neither you nor the model forgets what was decided.
+2. **Expose AI assumptions (`?`)** — Anything the AI infers is explicitly surfaced as **Assumed** with 1-click **Confirm** or **Drop** (and reversible Undo). Revisions use explicit **Suggested edit** (`old → new`) cards instead of silent overwrites.
+3. **Turn "Don't do X" into auditable Rules (`!`)** — Persist personal rules across sessions (`~/.brif/`). Breaking a rule requires an explicit, logged **Override** reason.
+
+---
+
+## Quick Start
+
+Requires **Node.js >= 20**. Zero runtime dependencies.
+
+### Cursor / Claude Code / Windsurf / Claude Desktop
+
+Add `brif` to your MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "brif": {
+      "command": "npx",
+      "args": ["-y", "brif-mcp"]
+    }
+  }
+}
+```
+
+- Hosts supporting **SEP-1865 MCP Apps** render the interactive side-pane UI automatically (Light & Dark, auto `EN / 中文`).
+- Text-only MCP hosts automatically receive crisp structured decision summaries.
+- Data is stored locally in `~/.brif/` (or pass `--data_dir=/custom/path`).
+
+### Antigravity (Native Side Pane + `/brief` Skill)
+
+Clone or symlink this directory into your Antigravity plugins folder (`~/.gemini/config/plugins/brief-card`) and enable **brif** in Plugins Manager to get the pinned right side pane and `/brief` workflow skill.
+
+---
+
+## Core MCP Tools
+
+| Tool | Purpose |
+| :--- | :--- |
+| `brief_open` | Open or refresh the `brif` side pane |
+| `brief_list` | List saved Brief summaries (for semantic continuation across sessions) |
+| `brief_create` / `brief_select` | Create a new draft Brief or switch between saved Briefs |
+| `brief_record_delta` | Append `established`, `assumed`, or `killed` (with `shift` & `reason`) entries |
+| `brief_triage_commit` | Inline `confirm`, `kill`, or `restore_assumed` on any item |
+| `brief_propose_diff` / `brief_apply_diff` / `brief_discard_diff` / `brief_undo_diff` | Explicit `old → new` suggested edits (never silently overwrite) |
+| `brief_attach` / `brief_detach` | Apply the active Brief to chat context or detach cleanly |
+| `brief_export_md` | Export clean bilingual `.md` directly to `~/Downloads/` |
+| `stop_doing_list` / `stop_doing_add` / `stop_doing_update` / `guardrail_override` | Manage persistent Rules and audited Overrides |
+
+---
+
+## Development
+
+```bash
+npm install
+npm run build:ui   # Bundles ui/src/* into single-file ui/dist/app.html
+npm test           # Runs end-to-end stdio JSON-RPC integration tests
+```
+
+## License
+
+[MIT](./LICENSE)

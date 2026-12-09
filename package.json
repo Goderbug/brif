@@ -1,0 +1,53 @@
+{
+  "name": "brif-mcp",
+  "version": "0.1.0",
+  "description": "Compound your clarity. An append-only decision log & auditable rules side pane for AI coding sessions (MCP App).",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/Goderbug/brif#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Goderbug/brif.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Goderbug/brif/issues"
+  },
+  "bin": {
+    "brif-mcp": "./bin/brif-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "ui/dist/app.html",
+    "assets/",
+    "skills/",
+    "plugin.json",
+    "mcp_config.json",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "brif",
+    "mcp",
+    "mcp-app",
+    "sep-1865",
+    "ai-coding",
+    "decision-log",
+    "antigravity",
+    "cursor",
+    "claude-code"
+  ],
+  "scripts": {
+    "build:ui": "node scripts/build-ui.mjs",
+    "test": "node test/server.test.mjs",
+    "prepublishOnly": "npm run build:ui && npm test"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "esbuild": "^0.25.0"
+  }
+}

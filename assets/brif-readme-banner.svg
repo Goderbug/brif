@@ -1,0 +1,132 @@
+<svg width="800" height="360" viewBox="0 0 800 360" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="brifGrid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="1" height="1" fill="rgba(238,240,244,0.09)"/>
+    </pattern>
+  </defs>
+
+  <!-- Base canvas -->
+  <rect width="800" height="360" rx="18" fill="#111318"/>
+  <rect width="800" height="360" rx="18" fill="url(#brifGrid)"/>
+  <rect x="0.5" y="0.5" width="799" height="359" rx="17.5" stroke="rgba(255,255,255,0.09)"/>
+
+  <!-- LEFT: Brand identity lockup (x: 56..318) -->
+  <g transform="translate(56 84) scale(2.0)" fill="#EEF0F4" shape-rendering="crispEdges">
+    <rect x="84" y="20" width="8" height="8"/>
+    <rect x="92" y="12" width="8" height="8"/>
+    <rect x="100" y="4" width="8" height="8"/>
+    <rect x="92" y="28" width="8" height="8"/>
+    <rect x="92" y="36" width="8" height="8"/>
+    <rect x="92" y="48" width="8" height="8"/>
+    <rect x="100" y="20" width="8" height="8"/>
+    <rect x="96" y="8" width="4" height="4"/>
+    <rect x="96" y="4" width="4" height="4"/>
+    <rect x="92" y="8" width="4" height="4"/>
+    <rect x="92" y="44" width="4" height="4"/>
+    <rect x="96" y="44" width="4" height="4"/>
+    <rect x="44" y="24" width="8" height="8"/>
+    <rect x="56" y="20" width="8" height="8"/>
+    <rect x="44" y="32" width="8" height="8"/>
+    <rect x="44" y="40" width="8" height="8"/>
+    <rect x="44" y="48" width="8" height="8"/>
+    <rect x="52" y="24" width="4" height="4"/>
+    <rect x="52" y="28" width="4" height="4"/>
+    <rect x="48" y="20" width="4" height="4"/>
+    <rect x="44" y="20" width="4" height="4"/>
+    <rect x="70" y="24" width="8" height="8"/>
+    <rect x="70" y="32" width="8" height="8"/>
+    <rect x="70" y="40" width="8" height="8"/>
+    <rect x="70" y="48" width="8" height="8"/>
+    <rect x="70" y="8" width="8" height="8"/>
+    <rect x="74" y="20" width="4" height="4"/>
+    <rect x="70" y="20" width="4" height="4"/>
+    <rect x="0" y="0" width="8" height="8"/>
+    <rect x="0" y="8" width="8" height="8"/>
+    <rect x="0" y="16" width="8" height="8"/>
+    <rect x="0" y="24" width="8" height="8"/>
+    <rect x="12" y="20" width="8" height="8"/>
+    <rect x="20" y="20" width="8" height="8"/>
+    <rect x="28" y="28" width="8" height="8"/>
+    <rect x="28" y="36" width="8" height="8"/>
+    <rect x="20" y="48" width="8" height="8"/>
+    <rect x="12" y="48" width="8" height="8"/>
+    <rect x="0" y="32" width="8" height="8"/>
+    <rect x="0" y="40" width="8" height="8"/>
+    <rect x="0" y="48" width="8" height="8"/>
+    <rect x="14" y="34" width="8" height="8"/>
+    <rect x="8" y="24" width="4" height="4"/>
+    <rect x="8" y="28" width="4" height="4"/>
+    <rect x="24" y="28" width="4" height="4"/>
+    <rect x="24" y="44" width="4" height="4"/>
+    <rect x="8" y="48" width="4" height="4"/>
+    <rect x="8" y="44" width="4" height="4"/>
+    <rect x="28" y="24" width="4" height="4"/>
+    <rect x="28" y="44" width="4" height="4"/>
+    <rect x="32" y="44" width="4" height="4"/>
+    <rect x="28" y="48" width="4" height="4"/>
+  </g>
+
+  <text x="56" y="232" fill="rgba(238,240,244,0.62)" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, sans-serif" font-size="19" font-weight="400" letter-spacing="-0.01em">Compound your clarity.</text>
+
+  <!-- Crisp CLI pill flush left -->
+  <rect x="56" y="256" width="156" height="32" rx="6" fill="#1A1E26" stroke="rgba(255,255,255,0.12)"/>
+  <text x="72" y="276" fill="rgba(238,240,244,0.42)" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="12.5">$</text>
+  <text x="86" y="276" fill="#EEF0F4" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="12.5">npx brif-mcp</text>
+
+  <!-- RIGHT: Miniature brif Side-Pane Product Card (tight 56px gap: x: 348..744) -->
+  <rect x="348" y="34" width="396" height="292" rx="12" fill="#171B22" stroke="rgba(255,255,255,0.1)"/>
+
+  <!-- Mini Pane Header -->
+  <path d="M348.5 46C348.5 39.6 353.6 34.5 360 34.5H732C738.4 34.5 743.5 39.6 743.5 46V74H348.5V46Z" fill="#1C212A"/>
+  <line x1="348" y1="74" x2="744" y2="74" stroke="rgba(255,255,255,0.08)"/>
+
+  <!-- Pixel b icon in mini pane header -->
+  <g transform="translate(366 47) scale(0.285)" fill="#EEF0F4" shape-rendering="crispEdges">
+    <rect x="0" y="0" width="8" height="8"/><rect x="0" y="8" width="8" height="8"/><rect x="0" y="16" width="8" height="8"/><rect x="0" y="24" width="8" height="8"/>
+    <rect x="12" y="20" width="8" height="8"/><rect x="20" y="20" width="8" height="8"/><rect x="28" y="28" width="8" height="8"/><rect x="28" y="36" width="8" height="8"/>
+    <rect x="20" y="48" width="8" height="8"/><rect x="12" y="48" width="8" height="8"/><rect x="0" y="32" width="8" height="8"/><rect x="0" y="40" width="8" height="8"/>
+    <rect x="0" y="48" width="8" height="8"/><rect x="14" y="34" width="8" height="8"/><rect x="8" y="24" width="4" height="4"/><rect x="8" y="28" width="4" height="4"/>
+    <rect x="24" y="28" width="4" height="4"/><rect x="24" y="44" width="4" height="4"/><rect x="8" y="48" width="4" height="4"/><rect x="8" y="44" width="4" height="4"/>
+    <rect x="28" y="24" width="4" height="4"/><rect x="28" y="44" width="4" height="4"/><rect x="32" y="44" width="4" height="4"/><rect x="28" y="48" width="4" height="4"/>
+  </g>
+  <text x="385" y="59" fill="#EEF0F4" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12.5" font-weight="600">API Auth Redesign</text>
+  <rect x="652" y="45" width="76" height="20" rx="10" fill="rgba(251,191,36,0.1)" stroke="rgba(251,191,36,0.32)"/>
+  <text x="690" y="59" text-anchor="middle" fill="#FBBF24" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10" font-weight="600">1 Assumed</text>
+
+  <!-- Vertical 1px rail inside mini pane -->
+  <line x1="376" y1="98" x2="376" y2="294" stroke="rgba(255,255,255,0.13)" stroke-width="1"/>
+
+  <!-- Row 1: Established (+) square pixel-crisp badge -->
+  <rect x="366" y="92" width="20" height="20" rx="4" fill="#1C212A" stroke="rgba(52,211,153,0.35)"/>
+  <path d="M376 97.5V106.5M371.5 102H380.5" stroke="#34D399" stroke-width="1.8" stroke-linecap="square"/>
+  <text x="398" y="106" fill="#EEF0F4" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12">Use stateless JWT with 15m expiry</text>
+  <line x1="398" y1="126" x2="728" y2="126" stroke="rgba(255,255,255,0.06)"/>
+
+  <!-- Row 2: Killed (x) + Shift -->
+  <rect x="366" y="138" width="20" height="20" rx="4" fill="#171B22" stroke="rgba(255,255,255,0.16)"/>
+  <path d="M372.5 144.5L379.5 151.5M379.5 144.5L372.5 151.5" stroke="rgba(238,240,244,0.4)" stroke-width="1.7" stroke-linecap="square"/>
+  <text x="398" y="152" fill="rgba(238,240,244,0.44)" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="12" text-decoration="line-through">Store tokens in localStorage</text>
+  <path d="M401 163V168H409M406.5 165.5L409 168L406.5 170.5" stroke="#34D399" stroke-width="1.4" stroke-linecap="square"/>
+  <text x="415" y="172" fill="rgba(238,240,244,0.88)" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5">Switch to HttpOnly SameSite cookies</text>
+  <line x1="398" y1="188" x2="728" y2="188" stroke="rgba(255,255,255,0.06)"/>
+
+  <!-- Row 3: Guardrail (!) flat left-accent callout -->
+  <rect x="366" y="200" width="20" height="20" rx="4" fill="#1C212A" stroke="rgba(251,146,60,0.38)"/>
+  <rect x="375" y="205" width="2" height="6" fill="#FB923C"/>
+  <rect x="375" y="213" width="2" height="2" fill="#FB923C"/>
+  <rect x="398" y="198" width="330" height="36" rx="4" fill="rgba(251,146,60,0.08)"/>
+  <rect x="398" y="198" width="2.5" height="36" fill="#FB923C"/>
+  <text x="410" y="220" fill="#EEF0F4" font-family="'SF Mono', ui-monospace, Menlo, monospace" font-size="11">Rule: Never log raw bearer tokens</text>
+
+  <!-- Row 4: Assumed (?) left-accent callout with inline Confirm/Drop -->
+  <rect x="366" y="248" width="20" height="20" rx="4" fill="#1C212A" stroke="rgba(251,191,36,0.4)"/>
+  <text x="376" y="262" text-anchor="middle" fill="#FBBF24" font-family="'SF Mono', ui-monospace, monospace" font-size="12" font-weight="700">?</text>
+  <rect x="398" y="246" width="330" height="64" rx="4" fill="rgba(251,191,36,0.08)"/>
+  <rect x="398" y="246" width="2.5" height="64" fill="#FBBF24"/>
+  <text x="410" y="266" fill="#EEF0F4" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="11.5">Rotate refresh tokens on every use</text>
+  <!-- Inline Confirm / Drop chips -->
+  <rect x="410" y="278" width="66" height="22" rx="4" fill="#1C212A" stroke="rgba(52,211,153,0.4)"/>
+  <text x="443" y="293" text-anchor="middle" fill="#34D399" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="500">+ Confirm</text>
+  <rect x="484" y="278" width="58" height="22" rx="4" fill="#1C212A" stroke="rgba(248,113,113,0.38)"/>
+  <text x="513" y="293" text-anchor="middle" fill="#F87171" font-family="-apple-system, BlinkMacSystemFont, Inter, sans-serif" font-size="10.5" font-weight="500">× Drop</text>
+</svg>

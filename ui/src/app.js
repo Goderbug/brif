@@ -1,0 +1,993 @@
+import {
+  App,
+  applyDocumentTheme,
+  applyHostStyleVariables,
+} from '@modelcontextprotocol/ext-apps';
+
+const app = new App({ name: 'brif', version: '1.3.0' }, {});
+const root = document.getElementById('app');
+
+const I18N = {
+  zh: {
+    connecting: '正在连接 brif…',
+    actionFailed: '操作失败',
+    defaultTitle: '新 Brief',
+    newBriefPrefix: '新 Brief',
+    guardrailLib: '规则库',
+    guardrailLibTitle: '规则库',
+    backToBrief: '← 返回',
+    filterAll: '全部',
+    filterActive: '仅当前',
+    pendingBadge: (n) => `${n} 条待确认`,
+    attachWarn: (n) => `还有 ${n} 条待确认项未处理`,
+    goConfirm: '去确认',
+    forceAttach: '仍要应用',
+    emptyTitle: '尚未记录任何决定',
+    emptyDesc: '在左侧对话中描述你的想法，已确认的决定、AI 推测与已排除方案会自动同步到这里。',
+    legendSettled: '已确认',
+    legendAssumed: 'AI 推测',
+    legendKilled: '已排除',
+    legendGuardrail: '规则',
+    emptyGuardrails: (n) => `${n} 条规则生效中 · 管理`,
+    tagAssumed: 'AI 推测',
+    tagOpenDecision: '待决策',
+    tagPendingDiff: () => '建议修改',
+    tagGuardrail: '规则',
+    labelSettled: '已确认',
+    labelAssumed: 'AI 推测',
+    labelKilled: '已排除',
+    btnConfirm: '确认',
+    btnKill: '排除',
+    btnApply: '应用',
+    btnDiscard: '忽略',
+    btnPin: '引用',
+    btnPinned: '已引用',
+    btnOverride: '例外',
+    btnCancel: '取消',
+    btnRestore: '恢复',
+    btnSave: '保存',
+    btnOther: '其他…',
+    otherPlaceholder: '输入你的决定…',
+    otherRequired: '请输入具体决定',
+    ovPlaceholder: '填写例外说明（必填）',
+    ovRequired: '必须填写说明才能跳过该规则',
+    ovAuditPrefix: '例外：',
+    menuMounted: '已生效',
+    menuRename: '重命名',
+    menuExport: '导出 Markdown (.md)',
+    menuLang: '语言：中文（切换 EN）',
+    menuNew: '新建 Brief',
+    titleHint: '点击切换，双击重命名',
+    titlePlaceholder: '输入标题…',
+    footMounted: '已在对话生效',
+    footSynced: '已从对话同步',
+    btnAttach: '应用到对话',
+    btnDetach: '停止应用',
+    btnUndo: '撤销',
+    exportTitle: '导出并复制 .md',
+    stopTitlePh: '添加规则… 例：侧边栏不内置聊天输入框',
+    stopWhyPh: '补充说明（可选）',
+    stopSave: '添加规则',
+    stopRequired: '请填写规则内容',
+    stopNoWhy: '无补充说明',
+    stopActive: '生效中',
+    stopRetired: '已停用',
+    stopRetire: '停用',
+    stopEnable: '启用',
+    stopDelete: '删除',
+    stopConfirmDel: '确认删除',
+    toastSavedGuardrail: '已保存到规则库',
+    toastUpdatedTitle: '已更新标题',
+    toastAttached: '已应用到当前对话',
+    toastDetached: '已停止应用到对话',
+    toastCreated: '已新建空白 Brief',
+    toastConfirmed: '已确认',
+    toastKilled: '已排除该项',
+    toastOverridden: '已记录规则例外',
+    toastRestoredGuardrail: '已恢复规则',
+    toastPinned: '已引用至下一轮对话',
+    toastPinnedFallback: '已标记引用，可直接对话讨论',
+    toastResolved: (ans) => `已决定：${ans}`,
+    toastExportEmpty: '暂无可导出内容',
+    toastExportSaved: (p, copied) => (copied ? `已保存到 ${p}（并复制）` : `已保存到 ${p}`),
+    toastExportCopied: (f) => `已复制 ${f}`,
+    toastExportDone: '导出完成',
+    killManualReason: '用户在侧边栏手动排除',
+    whenOptions: ['工具界面', '原型 / 视觉预览', '产品探索', '所有项目'],
+  },
+  en: {
+    connecting: 'Connecting to brif…',
+    actionFailed: 'Action failed',
+    defaultTitle: 'New Brief',
+    newBriefPrefix: 'New Brief',
+    guardrailLib: 'Rules',
+    guardrailLibTitle: 'Rules',
+    backToBrief: '← Back',
+    filterAll: 'All',
+    filterActive: 'Active',
+    pendingBadge: (n) => `${n} Pending`,
+    attachWarn: (n) => `${n} pending item${n > 1 ? 's' : ''} unconfirmed`,
+    goConfirm: 'Review',
+    forceAttach: 'Apply anyway',
+    emptyTitle: 'No decisions yet',
+    emptyDesc: 'Describe what you are working on in chat. Confirmed decisions, assumptions, and dropped options will appear here.',
+    legendSettled: 'Confirmed',
+    legendAssumed: 'Assumed',
+    legendKilled: 'Dropped',
+    legendGuardrail: 'Rule',
+    emptyGuardrails: (n) => `${n} active rule${n > 1 ? 's' : ''} · Manage`,
+    tagAssumed: 'Assumed',
+    tagOpenDecision: 'Open decision',
+    tagPendingDiff: () => 'Suggested edit',
+    tagGuardrail: 'Rules',
+    labelSettled: 'Confirmed',
+    labelAssumed: 'Assumed',
+    labelKilled: 'Dropped',
+    btnConfirm: 'Confirm',
+    btnKill: 'Drop',
+    btnApply: 'Apply',
+    btnDiscard: 'Discard',
+    btnPin: 'Pin',
+    btnPinned: 'Pinned',
+    btnOverride: 'Override',
+    btnCancel: 'Cancel',
+    btnRestore: 'Restore',
+    btnSave: 'Save',
+    btnOther: 'Other…',
+    otherPlaceholder: 'Type your decision…',
+    otherRequired: 'Please enter a decision.',
+    ovPlaceholder: 'Override reason (required)',
+    ovRequired: 'A reason is required to override this rule.',
+    ovAuditPrefix: 'Override: ',
+    menuMounted: 'Active',
+    menuRename: 'Rename',
+    menuExport: 'Export Markdown (.md)',
+    menuLang: 'Language: EN (Switch 中文)',
+    menuNew: 'New Brief',
+    titleHint: 'Click to switch, double-click to rename',
+    titlePlaceholder: 'Enter title…',
+    footMounted: 'Active in chat',
+    footSynced: 'Synced from chat',
+    btnAttach: 'Apply to chat',
+    btnDetach: 'Detach',
+    btnUndo: 'Undo',
+    exportTitle: 'Export & copy .md',
+    stopTitlePh: "Add a rule… e.g. Never add a hero to a tool surface",
+    stopWhyPh: 'Rationale (optional)',
+    stopSave: 'Add rule',
+    stopRequired: 'Enter a rule.',
+    stopNoWhy: 'No rationale',
+    stopActive: 'Active',
+    stopRetired: 'Paused',
+    stopRetire: 'Pause',
+    stopEnable: 'Enable',
+    stopDelete: 'Delete',
+    stopConfirmDel: 'Confirm',
+    toastSavedGuardrail: 'Saved to Rules',
+    toastUpdatedTitle: 'Title updated',
+    toastAttached: 'Applied to chat',
+    toastDetached: 'Detached from chat',
+    toastCreated: 'Created new Brief',
+    toastConfirmed: 'Confirmed',
+    toastKilled: 'Dropped',
+    toastOverridden: 'Rule override recorded',
+    toastRestoredGuardrail: 'Rule restored',
+    toastPinned: 'Pinned to next chat turn',
+    toastPinnedFallback: 'Pinned for reference',
+    toastResolved: (ans) => `Decided: ${ans}`,
+    toastExportEmpty: 'Nothing to export yet',
+    toastExportSaved: (p, copied) => (copied ? `Saved to ${p} & copied` : `Saved to ${p}`),
+    toastExportCopied: (f) => `Copied ${f}`,
+    toastExportDone: 'Exported Markdown',
+    killManualReason: 'Dropped in side pane',
+    whenOptions: ['Tool surface', 'Prototype / visual preview', 'Product exploration', 'Any project'],
+  },
+};
+
+function detectInitialLang(hostLocale = '') {
+  try {
+    const saved = localStorage.getItem('brif_lang');
+    if (saved === 'zh' || saved === 'en') return saved;
+  } catch {}
+  const candidate = String(hostLocale || navigator.language || navigator.languages?.[0] || 'en').toLowerCase();
+  return candidate.startsWith('zh') ? 'zh' : 'en';
+}
+
+let lang = detectInitialLang();
+const t = (key, ...args) => {
+  const val = I18N[lang]?.[key] ?? I18N.en[key];
+  return typeof val === 'function' ? val(...args) : val;
+};
+
+function setLang(next, persist = true) {
+  lang = next === 'zh' ? 'zh' : 'en';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  if (persist) {
+    try { localStorage.setItem('brif_lang', lang); } catch {}
+  }
+  render();
+}
+
+const BRIF_B_RECTS = '<rect x="0" y="0" width="8" height="8"/><rect x="0" y="8" width="8" height="8"/><rect x="0" y="16" width="8" height="8"/><rect x="0" y="24" width="8" height="8"/><rect x="12" y="20" width="8" height="8"/><rect x="20" y="20" width="8" height="8"/><rect x="28" y="28" width="8" height="8"/><rect x="28" y="36" width="8" height="8"/><rect x="20" y="48" width="8" height="8"/><rect x="12" y="48" width="8" height="8"/><rect x="0" y="32" width="8" height="8"/><rect x="0" y="40" width="8" height="8"/><rect x="0" y="48" width="8" height="8"/><rect x="14" y="34" width="8" height="8"/><rect x="8" y="24" width="4" height="4"/><rect x="8" y="28" width="4" height="4"/><rect x="24" y="28" width="4" height="4"/><rect x="24" y="44" width="4" height="4"/><rect x="8" y="48" width="4" height="4"/><rect x="8" y="44" width="4" height="4"/><rect x="28" y="24" width="4" height="4"/><rect x="28" y="44" width="4" height="4"/><rect x="32" y="44" width="4" height="4"/><rect x="28" y="48" width="4" height="4"/>';
+
+const BRIF_ICON_SVG = `<svg viewBox="0 0 36 56" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${BRIF_B_RECTS}</svg>`;
+
+const BRIF_LOGO_SVG = `<svg viewBox="0 0 108 56" fill="currentColor" shape-rendering="crispEdges" aria-label="brif"><rect x="84" y="20" width="8" height="8"/><rect x="92" y="12" width="8" height="8"/><rect x="100" y="4" width="8" height="8"/><rect x="92" y="28" width="8" height="8"/><rect x="92" y="36" width="8" height="8"/><rect x="92" y="48" width="8" height="8"/><rect x="100" y="20" width="8" height="8"/><rect x="96" y="8" width="4" height="4"/><rect x="96" y="4" width="4" height="4"/><rect x="92" y="8" width="4" height="4"/><rect x="92" y="44" width="4" height="4"/><rect x="96" y="44" width="4" height="4"/><rect x="44" y="24" width="8" height="8"/><rect x="56" y="20" width="8" height="8"/><rect x="44" y="32" width="8" height="8"/><rect x="44" y="40" width="8" height="8"/><rect x="44" y="48" width="8" height="8"/><rect x="52" y="24" width="4" height="4"/><rect x="52" y="28" width="4" height="4"/><rect x="48" y="20" width="4" height="4"/><rect x="44" y="20" width="4" height="4"/><rect x="70" y="24" width="8" height="8"/><rect x="70" y="32" width="8" height="8"/><rect x="70" y="40" width="8" height="8"/><rect x="70" y="48" width="8" height="8"/><rect x="70" y="8" width="8" height="8"/><rect x="74" y="20" width="4" height="4"/><rect x="70" y="20" width="4" height="4"/>${BRIF_B_RECTS}</svg>`;
+
+const SVG = {
+  established: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2.5v7M2.5 6h7"/></svg>',
+  assumed: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.3 4.3a1.8 1.8 0 0 1 3.4.7c0 1.1-1.7 1.3-1.7 2.4"/><circle cx="6" cy="9.6" r="0.6" fill="currentColor" stroke="none"/></svg>',
+  killed: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.2 3.2l5.6 5.6M8.8 3.2L3.2 8.8"/></svg>',
+  guardrail: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 2.6v4.3"/><circle cx="6" cy="9.4" r="0.65" fill="currentColor" stroke="none"/></svg>',
+  diff: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h7M7.3 2L9.5 4 7.3 6M9.5 8h-7M4.7 6L2.5 8l2.2 2"/></svg>',
+  chevron: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.8L7.8 6 4.5 9.2"/></svg>',
+  caretDown: '<svg class="caret-svg" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.6L6 7.6 9 4.6"/></svg>',
+  shift: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 2.5v4a1.5 1.5 0 0 0 1.5 1.5h5.5M7.2 5.8L9.5 8l-2.3 2.2"/></svg>',
+  download: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.2v5.4M3.7 5.5L6 7.8l2.3-2.3M2.3 9.8h7.4"/></svg>',
+  globe: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="6" cy="6" r="4.3"/><path d="M1.8 6h8.4M6 1.7c1.2 1.2 1.8 2.7 1.8 4.3S7.2 9.1 6 10.3M6 1.7C4.8 2.9 4.2 4.4 4.2 6s.6 3.1 1.8 4.3"/></svg>',
+  check: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.4l2.4 2.4L9.6 3.6"/></svg>',
+  edit: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8.4 2.2l1.4 1.4-5.7 5.7-1.9.5.5-1.9 5.7-5.7z"/></svg>',
+  pin: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2.2l2.3 2.3-2.6 2.6-.5 2-2.2-2.2-2.3 2.3M4.5 6.9l-1.8-1.8 2-0.5 2.8-2.4"/></svg>',
+};
+
+let snapshot = null;
+let view = 'brief'; // 'brief' | 'stopDoing'
+let filterMode = 'full'; // 'full' | 'active'
+let menuOpen = false;
+let renamingTitle = false;
+let otherOpen = false;
+let overridingId = null;
+let overrideErrId = null;
+let deletingStopId = null;
+let expandedKilledIds = new Set();
+let pinnedIds = new Set();
+let showAttachWarn = false;
+let focusId = null;
+let errorText = '';
+let toast = null; // { msg, undoAction? }
+let toastTimer = null;
+let syncHint = '';
+let syncHintTimer = null;
+let lastFingerprint = '';
+let polling = false;
+let busy = false;
+let caps = {};
+
+function stateFingerprint(snap) {
+  if (!snap?.brief) return '';
+  return JSON.stringify({ b: snap.brief, s: snap.stopDoing, l: snap.briefs });
+}
+
+function flashSyncHint(text) {
+  syncHint = text;
+  if (syncHintTimer) clearTimeout(syncHintTimer);
+  syncHintTimer = setTimeout(() => {
+    syncHint = '';
+    render();
+  }, 3000);
+}
+
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
+
+function applyHostContext(ctx) {
+  if (!ctx) return;
+  if (ctx.theme) applyDocumentTheme(ctx.theme);
+  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  if (ctx.locale) {
+    let hasUserOverride = false;
+    try { hasUserOverride = Boolean(localStorage.getItem('brif_lang')); } catch {}
+    if (!hasUserOverride) {
+      const detected = detectInitialLang(ctx.locale);
+      if (detected !== lang) setLang(detected, false);
+    }
+  }
+}
+
+function showToast(msg, undoAction = null) {
+  toast = { msg, undoAction };
+  render();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast = null;
+    render();
+  }, 4500);
+}
+
+function setSnapshotFromResult(result) {
+  if (result?.isError) {
+    errorText = result.content?.[0]?.text || t('actionFailed');
+    render();
+    return false;
+  }
+  if (result?.structuredContent?.brief) {
+    snapshot = result.structuredContent;
+    lastFingerprint = stateFingerprint(snapshot);
+    errorText = '';
+    render();
+    return true;
+  }
+  return false;
+}
+
+async function syncAttachedContextIfNeeded() {
+  if (!snapshot?.brief || snapshot.brief.status !== 'attached') return;
+  if (!caps?.updateModelContext) return;
+  try {
+    const ctxText = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
+    await app.updateModelContext({ content: [{ type: 'text', text: ctxText }] });
+  } catch {}
+}
+
+async function runTool(name, args = {}) {
+  busy = true;
+  errorText = '';
+  render();
+  try {
+    const res = await app.callServerTool({ name, arguments: args });
+    const ok = setSnapshotFromResult(res);
+    if (ok && name !== 'brief_get_state' && name !== 'brief_open' && name !== 'brief_detach') {
+      await syncAttachedContextIfNeeded();
+    }
+    return ok;
+  } catch (err) {
+    errorText = err instanceof Error ? err.message : String(err);
+    render();
+    return false;
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+function formatBriefContext(brief, activeGuardrails) {
+  const commits = brief.commits || [];
+  const est = commits.filter((c) => c.type === 'established');
+  const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
+  const killed = commits.filter((c) => c.type === 'killed');
+  const isEn = lang === 'en';
+  const lines = [
+    isEn ? `[Active Brief: ${brief.title}]` : `[已生效 Brief: ${brief.title}]`,
+    est.length ? (isEn ? 'Confirmed:' : '已确认:') : '',
+    ...est.map((c) => `- ${c.text}`),
+    assumed.length ? (isEn ? 'Assumed (pending):' : 'AI 推测（待确认）:') : '',
+    ...assumed.map((c) => (isEn ? `- [Assumed] ${c.text}` : `- [AI 推测] ${c.text}`)),
+    killed.length ? (isEn ? 'Dropped:' : '已排除:') : '',
+    ...killed.map((c) => (isEn
+      ? `- Dropped: ${c.text}${c.shift ? ` -> ${c.shift}` : ''}`
+      : `- 已排除: ${c.text}${c.shift ? ` -> ${c.shift}` : ''}`)),
+    activeGuardrails.length ? (isEn ? 'Rules:' : '规则:') : '',
+    ...(activeGuardrails || []).map((g) => {
+      const ov = brief.overrides?.[g.id];
+      return ov
+        ? (isEn ? `- [Override: ${ov.reason}] ${g.title}` : `- [例外: ${ov.reason}] ${g.title}`)
+        : `- ${g.title}`;
+    }),
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
+async function pinToChat(id, label, value) {
+  pinnedIds.add(id);
+  render();
+  if (caps?.updateModelContext) {
+    try {
+      const text = lang === 'en'
+        ? `User pinned "${label}" from Brief: "${value}". If revising, use brief_propose_diff instead of silently overwriting.`
+        : `用户引用了 Brief 中的「${label}」：“${value}”。如需修改，请使用 brief_propose_diff 提出明确 diff，不要静默覆盖。`;
+      await app.updateModelContext({ content: [{ type: 'text', text }] });
+      showToast(t('toastPinned'));
+      return;
+    } catch {}
+  }
+  showToast(t('toastPinnedFallback'));
+}
+
+function buildStream(brief, activeGuardrails) {
+  const items = [];
+  if (brief.pendingDiff) {
+    items.push({ id: 'pending-diff', type: 'diff', diff: brief.pendingDiff });
+  }
+  const commits = Array.isArray(brief.commits) ? brief.commits : [];
+  for (const c of commits) {
+    if (c.type === 'assumed' && c.supersededBy) continue;
+    items.push({
+      id: c.id,
+      type: c.type,
+      commit: c,
+      label: c.type === 'established' ? t('labelSettled') : c.type === 'assumed' ? t('labelAssumed') : t('labelKilled'),
+      text: c.text,
+      shift: c.shift || '',
+      reason: c.reason || '',
+    });
+  }
+  const q = brief.openQuestion;
+  const hasRealContent = items.length > 0 || (q && q.status === 'open');
+  if (hasRealContent && activeGuardrails.length) {
+    items.push({ id: 'guardrails', type: 'guardrail', rules: activeGuardrails });
+  }
+  if (q && q.status === 'open') {
+    items.push({ id: 'open-q', type: 'openQuestion', question: q });
+  }
+  return items;
+}
+
+function jumpToNextPending() {
+  const el = root.querySelector('[data-pending-node="1"]');
+  if (!el) return;
+  focusId = el.dataset.commitId || null;
+  render();
+  const target = root.querySelector(`[data-commit-id="${focusId}"]`);
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { focusId = null; }, 950);
+}
+
+function renderBriefView() {
+  const { brief, activeGuardrails } = snapshot;
+  const stream = buildStream(brief, activeGuardrails);
+  const pendingNodes = stream.filter((i) => i.type === 'assumed' || i.type === 'openQuestion');
+  const pendingCount = pendingNodes.length;
+  if (pendingCount === 0) showAttachWarn = false;
+
+  const visible = filterMode === 'active'
+    ? stream.filter((i) => i.type !== 'killed')
+    : stream;
+
+  const rowsHtml = visible.map((item) => {
+    const cls = ['commit'];
+    if (item.type === 'killed') cls.push('is-killed');
+    if (item.type === 'assumed' || item.type === 'openQuestion') cls.push('is-pending');
+    if (item.type === 'guardrail') cls.push('is-guardrail');
+    if (item.type === 'diff') cls.push('is-diff');
+    if (item.id === focusId) cls.push('pulse-focus');
+
+    const markerType = item.type === 'openQuestion' ? 'assumed' : item.type;
+    const isPendingAttr = (item.type === 'assumed' || item.type === 'openQuestion') ? 'data-pending-node="1"' : '';
+
+    let bodyHtml = '';
+    if (item.type === 'established') {
+      const isPinned = pinnedIds.has(item.id);
+      bodyHtml = `<div class="settled-row">
+        <p class="node-text">${esc(item.text)}</p>
+        <button class="pin-btn ${isPinned ? 'pinned' : ''}" type="button" data-pin-id="${esc(item.id)}" data-pin-label="${esc(item.label)}" data-pin-val="${esc(item.text)}">
+          ${isPinned ? `${SVG.check}<span>${esc(t('btnPinned'))}</span>` : `${SVG.pin}<span>${esc(t('btnPin'))}</span>`}
+        </button>
+      </div>`;
+    } else if (item.type === 'killed') {
+      const expanded = expandedKilledIds.has(item.id);
+      const hasReason = Boolean(item.reason);
+      bodyHtml = `<button class="killed-trigger" type="button" ${hasReason ? `data-toggle-kill="${esc(item.id)}" aria-expanded="${expanded}"` : 'disabled'}>
+        <p class="node-text">${esc(item.text)}</p>
+        ${hasReason ? `<span class="killed-chevron">${SVG.chevron}</span>` : ''}
+      </button>
+      ${item.shift ? `<div class="shift-line">${SVG.shift}<span>${esc(item.shift)}</span></div>` : ''}
+      ${expanded && hasReason ? `<div class="reason-box">${esc(item.reason)}</div>` : ''}`;
+    } else if (item.type === 'diff') {
+      const d = item.diff;
+      bodyHtml = `<span class="diff-tag">${esc(t('tagPendingDiff', d.label))}</span>
+        <div class="diff-lines">
+          <del>${esc(d.oldValue)}</del>
+          <ins>${esc(d.newValue)}</ins>
+        </div>
+        <div class="triage-row">
+          <button class="mini-btn confirm" type="button" data-apply-diff="1" ${busy ? 'disabled' : ''}>${SVG.check}<span>${esc(t('btnApply'))}</span></button>
+          <button class="mini-btn kill" type="button" data-discard-diff="1" ${busy ? 'disabled' : ''}>${SVG.killed}<span>${esc(t('btnDiscard'))}</span></button>
+        </div>`;
+    } else if (item.type === 'assumed') {
+      bodyHtml = `<span class="pending-tag">${esc(t('tagAssumed'))}</span>
+        <p class="node-text">${esc(item.text)}</p>
+        <div class="triage-row">
+          <button class="mini-btn confirm" type="button" data-confirm-c="${esc(item.id)}" ${busy ? 'disabled' : ''}>${SVG.established}<span>${esc(t('btnConfirm'))}</span></button>
+          <button class="mini-btn kill" type="button" data-kill-c="${esc(item.id)}" ${busy ? 'disabled' : ''}>${SVG.killed}<span>${esc(t('btnKill'))}</span></button>
+        </div>`;
+    } else if (item.type === 'openQuestion') {
+      const q = item.question;
+      const optHtml = otherOpen
+        ? `<div class="override-form">
+            <input class="text-input" id="otherInput" type="text" placeholder="${esc(t('otherPlaceholder'))}">
+            <button class="mini-btn confirm" type="button" data-save-other="1" ${busy ? 'disabled' : ''}>${esc(t('btnSave'))}</button>
+            <button class="mini-btn" type="button" data-cancel-other="1">${esc(t('btnCancel'))}</button>
+          </div>`
+        : `<div class="opt-list">
+            ${(q.options || []).map((o) => `<button class="opt-btn" type="button" data-resolve-opt="${esc(o)}" ${busy ? 'disabled' : ''}>${esc(o)}</button>`).join('')}
+            <button class="opt-btn" type="button" data-open-other="1">${esc(t('btnOther'))}</button>
+          </div>`;
+      bodyHtml = `<span class="pending-tag">${esc(t('tagOpenDecision'))}</span>
+        <p class="node-text">${esc(q.text)}</p>
+        ${optHtml}`;
+    } else if (item.type === 'guardrail') {
+      const rulesHtml = item.rules.map((r) => {
+        const ov = brief.overrides?.[r.id];
+        const isEditing = overridingId === r.id && !ov;
+        return `<div class="rule-item ${ov ? 'overridden' : ''} ${isEditing ? 'is-editing' : ''}">
+          <div class="rule-top">
+            <span class="rule-text">${esc(r.title)}</span>
+            ${ov
+              ? `<button class="override-btn" type="button" data-restore-g="${esc(r.id)}" ${busy ? 'disabled' : ''}>${esc(t('btnRestore'))}</button>`
+              : `<button class="override-btn" type="button" data-open-ov="${esc(r.id)}">${esc(isEditing ? t('btnCancel') : t('btnOverride'))}</button>`}
+          </div>
+          ${isEditing ? `<div class="override-form">
+            <input class="text-input ${overrideErrId === r.id ? 'invalid' : ''}" id="ovInput" type="text" placeholder="${esc(t('ovPlaceholder'))}">
+            <button class="mini-btn kill" type="button" data-save-ov="${esc(r.id)}" ${busy ? 'disabled' : ''}>${esc(t('btnSave'))}</button>
+          </div>${overrideErrId === r.id ? `<div class="override-err">${esc(t('ovRequired'))}</div>` : ''}` : ''}
+          ${ov ? `<div class="override-audit">${esc(t('ovAuditPrefix'))}${esc(ov.reason)}</div>` : ''}
+        </div>`;
+      }).join('');
+      bodyHtml = `<span class="guardrail-tag">${esc(t('tagGuardrail'))}</span><div class="rule-list">${rulesHtml}</div>`;
+    }
+
+    return `<article class="${cls.join(' ')}" data-commit-id="${esc(item.id)}" ${isPendingAttr}>
+      <div class="marker ${markerType}" aria-hidden="true">${SVG[markerType] || SVG.guardrail}</div>
+      <div class="node-body">${bodyHtml}</div>
+    </article>`;
+  }).join('');
+
+  const isAttached = brief.status === 'attached';
+  const briefsList = snapshot.briefs || [];
+  const hasBriefContent = stream.length > 0;
+
+  const menuHtml = menuOpen ? `<div class="brief-menu" role="menu">
+    <div class="brief-menu-list">
+      ${briefsList.map((b) => `<button class="brief-menu-item ${b.isActive ? 'active' : ''}" type="button" data-select-brief="${esc(b.id)}">
+        <span class="brief-menu-name">${esc(b.title)}</span>
+        ${b.status === 'attached' ? `<span class="brief-menu-badge">${esc(t('menuMounted'))}</span>` : ''}
+      </button>`).join('')}
+    </div>
+    <div class="brief-menu-sep"></div>
+    <button class="brief-menu-new" type="button" data-rename-brief="1">
+      ${SVG.edit}<span>${esc(t('menuRename'))}</span>
+    </button>
+    <button class="brief-menu-new" type="button" data-export-md="1">
+      ${SVG.download}<span>${esc(t('menuExport'))}</span>
+    </button>
+    <button class="brief-menu-new" type="button" data-toggle-lang="1">
+      ${SVG.globe}<span>${esc(t('menuLang'))}</span>
+    </button>
+    <button class="brief-menu-new" type="button" data-create-brief="1">
+      ${SVG.established}<span>${esc(t('menuNew'))}</span>
+    </button>
+  </div>` : '';
+
+  const emptyStateHtml = `<div class="empty-state">
+    <div class="empty-brand">
+      ${BRIF_LOGO_SVG}
+      <p class="empty-slogan">Compound your clarity.</p>
+    </div>
+    <p class="empty-title">${esc(t('emptyTitle'))}</p>
+    <p class="empty-desc">${esc(t('emptyDesc'))}</p>
+    <div class="empty-legend">
+      <span class="legend-item"><span class="legend-dot established">${SVG.established}</span>${esc(t('legendSettled'))}</span>
+      <span class="legend-item"><span class="legend-dot assumed">${SVG.assumed}</span>${esc(t('legendAssumed'))}</span>
+      <span class="legend-item"><span class="legend-dot killed">${SVG.killed}</span>${esc(t('legendKilled'))}</span>
+      <span class="legend-item"><span class="legend-dot guardrail">${SVG.guardrail}</span>${esc(t('legendGuardrail'))}</span>
+    </div>
+    ${activeGuardrails.length ? `<button class="empty-guardrail-link" type="button" data-switch-view="stopDoing">${esc(t('emptyGuardrails', activeGuardrails.length))}</button>` : ''}
+  </div>`;
+
+  return `
+    <header class="pane-head">
+      <div class="head-top">
+        ${renamingTitle
+          ? `<input class="title-edit-input" id="titleEditInput" type="text" value="${esc(brief.title || '')}" placeholder="${esc(t('titlePlaceholder'))}">`
+          : `<button class="title-switcher" type="button" data-toggle-menu="1" aria-expanded="${menuOpen}" title="${esc(t('titleHint'))}">
+              <span class="brif-icon-mark">${BRIF_ICON_SVG}</span>
+              <h1 class="pane-title">${esc(brief.title || t('defaultTitle'))}</h1>
+              ${SVG.caretDown}
+            </button>`}
+        ${menuHtml}
+        <div class="head-right">
+          ${pendingCount > 0 ? `<button class="pending-jump" type="button" data-jump-pending="1">${esc(t('pendingBadge', pendingCount))}</button>` : ''}
+          <button class="nav-link" type="button" data-switch-view="stopDoing">${esc(t('guardrailLib'))}</button>
+        </div>
+      </div>
+      ${hasBriefContent ? `<div class="filter-row">
+        <div class="seg" role="tablist">
+          <button class="seg-btn ${filterMode === 'full' ? 'active' : ''}" type="button" data-filter="full">${esc(t('filterAll'))}</button>
+          <button class="seg-btn ${filterMode === 'active' ? 'active' : ''}" type="button" data-filter="active">${esc(t('filterActive'))}</button>
+        </div>
+      </div>` : ''}
+    </header>
+
+    ${showAttachWarn && pendingCount > 0 ? `<div class="attach-warn" role="alert">
+      <span>${esc(t('attachWarn', pendingCount))}</span>
+      <div class="attach-warn-actions">
+        <button class="warn-link" type="button" data-jump-pending="1">${esc(t('goConfirm'))}</button>
+        ${brief.openQuestion?.status !== 'open' ? `<button class="warn-link" type="button" data-force-attach="1">${esc(t('forceAttach'))}</button>` : ''}
+      </div>
+    </div>` : ''}
+
+    ${errorText ? `<div class="err-banner"><span>${esc(errorText)}</span></div>` : ''}
+
+    <section class="timeline-wrap">
+      ${hasBriefContent ? `<div class="rail-list">${rowsHtml}</div>` : emptyStateHtml}
+    </section>
+
+    ${toast ? `<div class="undo-toast" role="status">
+      <span>${esc(toast.msg)}</span>
+      ${toast.undoAction ? `<button class="undo-btn" type="button" data-run-undo="1">${esc(t('btnUndo'))}</button>` : ''}
+    </div>` : ''}
+
+    <footer class="pane-foot">
+      <span class="foot-hint ${isAttached || syncHint ? 'synced' : ''}">${esc(syncHint || (isAttached ? t('footMounted') : ''))}</span>
+      <div class="foot-actions">
+        ${hasBriefContent ? `<button class="icon-btn" type="button" data-export-md="1" title="${esc(t('exportTitle'))}" ${busy ? 'disabled' : ''}>${SVG.download}<span>.md</span></button>` : ''}
+        ${isAttached
+          ? `<button class="attach-btn detach" type="button" data-detach="1" ${busy ? 'disabled' : ''}>${esc(t('btnDetach'))}</button>`
+          : `<button class="attach-btn" type="button" data-attach="1" ${busy || !hasBriefContent ? 'disabled' : ''}>${esc(t('btnAttach'))}</button>`}
+      </div>
+    </footer>
+  `;
+}
+
+function renderStopDoingView() {
+  const { stopDoing } = snapshot;
+  const whenOpts = t('whenOptions');
+  return `
+    <header class="pane-head">
+      <div class="head-top">
+        <div style="display:inline-flex;align-items:center;gap:7px">
+          <span class="brif-icon-mark">${BRIF_ICON_SVG}</span>
+          <h1 class="pane-title">${esc(t('guardrailLibTitle'))}</h1>
+        </div>
+        <button class="nav-link" type="button" data-switch-view="brief">${esc(t('backToBrief'))}</button>
+      </div>
+    </header>
+    ${errorText ? `<div class="err-banner"><span>${esc(errorText)}</span></div>` : ''}
+    <section class="timeline-wrap">
+      <form class="stop-form" id="stopForm">
+        <input class="text-input" id="newStopTitle" type="text" placeholder="${esc(t('stopTitlePh'))}">
+        <input class="text-input" id="newStopWhy" type="text" placeholder="${esc(t('stopWhyPh'))}">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+          <select class="text-input" id="newStopWhen" style="flex:0 1 auto">
+            ${whenOpts.map((o) => `<option>${esc(o)}</option>`).join('')}
+          </select>
+          <button class="attach-btn" type="submit" ${busy ? 'disabled' : ''}>${esc(t('stopSave'))}</button>
+        </div>
+      </form>
+      <div>
+        ${stopDoing.map((item) => {
+          const confirming = deletingStopId === item.id;
+          return `<div class="stop-card">
+            <div style="flex:1;min-width:0">
+              <p class="stop-title">${esc(item.title)}</p>
+              <p class="stop-meta">${esc(item.why || t('stopNoWhy'))} · ${esc(item.status === 'active' ? t('stopActive') : t('stopRetired'))}</p>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0">
+              ${confirming
+                ? `<button class="mini-btn kill" type="button" data-confirm-del="${esc(item.id)}">${esc(t('stopConfirmDel'))}</button>
+                   <button class="mini-btn" type="button" data-cancel-del="1">${esc(t('btnCancel'))}</button>`
+                : `<button class="mini-btn" type="button" data-toggle-retire="${esc(item.id)}" data-cur-status="${esc(item.status)}">${esc(item.status === 'active' ? t('stopRetire') : t('stopEnable'))}</button>
+                   <button class="mini-btn kill" type="button" data-ask-del="${esc(item.id)}">${esc(t('stopDelete'))}</button>`}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function render() {
+  if (!snapshot) {
+    root.innerHTML = `<div class="pane"><div class="timeline-wrap"><p style="color:var(--ink-3);font-size:12px">${esc(t('connecting'))}</p></div></div>`;
+    return;
+  }
+  root.innerHTML = `<div class="pane">${view === 'brief' ? renderBriefView() : renderStopDoingView()}</div>`;
+
+  const titleInput = document.getElementById('titleEditInput');
+  if (titleInput) {
+    titleInput.focus();
+    titleInput.select();
+    let committed = false;
+    const commitTitle = async () => {
+      if (committed) return;
+      committed = true;
+      const val = titleInput.value.trim();
+      const prev = snapshot?.brief?.title || '';
+      renamingTitle = false;
+      if (val && val !== prev) {
+        const ok = await runTool('brief_upsert', { title: val });
+        if (ok) showToast(t('toastUpdatedTitle'));
+      } else {
+        render();
+      }
+    };
+    titleInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); commitTitle(); }
+      else if (ev.key === 'Escape') { committed = true; renamingTitle = false; render(); }
+    });
+    titleInput.addEventListener('blur', commitTitle);
+  }
+
+  const stopForm = document.getElementById('stopForm');
+  if (stopForm) {
+    stopForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('newStopTitle')?.value?.trim();
+      const why = document.getElementById('newStopWhy')?.value?.trim() || '';
+      const when = document.getElementById('newStopWhen')?.value || 'Any project';
+      if (!title) { errorText = t('stopRequired'); render(); return; }
+      const ok = await runTool('stop_doing_add', { title, why, when, source: 'Side Pane' });
+      if (ok) showToast(t('toastSavedGuardrail'));
+    });
+  }
+}
+
+async function doAttach() {
+  const ok = await runTool('brief_attach');
+  if (ok && snapshot) {
+    showAttachWarn = false;
+    const ctxText = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
+    if (caps?.updateModelContext) {
+      try { await app.updateModelContext({ content: [{ type: 'text', text: ctxText }] }); } catch {}
+    }
+    showToast(t('toastAttached'));
+  }
+}
+
+async function doExportMd() {
+  try {
+    const res = await app.callServerTool({ name: 'brief_export_md', arguments: { save: true, lang } });
+    const data = res?.structuredContent;
+    const md = data?.markdown || res?.content?.[0]?.text || '';
+    const filename = data?.filename || `${snapshot?.brief?.title || 'brief'}.md`;
+    const savedPath = data?.savedPath || '';
+    if (!md) { showToast(t('toastExportEmpty')); return; }
+
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(md);
+      copied = true;
+    } catch {}
+
+    if (savedPath) {
+      const shortPath = savedPath.replace(/^\/Users\/[^/]+/, '~');
+      showToast(t('toastExportSaved', shortPath, copied));
+    } else if (copied) {
+      showToast(t('toastExportCopied', filename));
+    } else {
+      showToast(t('toastExportDone'));
+    }
+  } catch (err) {
+    errorText = err instanceof Error ? err.message : String(err);
+    render();
+  }
+}
+
+async function doDetach() {
+  const ok = await runTool('brief_detach');
+  if (ok && snapshot) {
+    if (caps?.updateModelContext) {
+      try {
+        const text = lang === 'en'
+          ? `[Brief Suspended: ${snapshot.brief.title}] This session is no longer constrained by this Brief until re-attached.`
+          : `[Brief 已暂挂: ${snapshot.brief.title}] 当前对话暂不受此 Brief 约束，直到用户重新挂载。`;
+        await app.updateModelContext({ content: [{ type: 'text', text }] });
+      } catch {}
+    }
+    showToast(t('toastDetached'), async () => {
+      await doAttach();
+    });
+  }
+}
+
+root.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) {
+    if (menuOpen) { menuOpen = false; render(); }
+    return;
+  }
+
+  if (btn.dataset.toggleMenu) { menuOpen = !menuOpen; render(); return; }
+  if (btn.dataset.toggleLang) {
+    menuOpen = false;
+    setLang(lang === 'zh' ? 'en' : 'zh', true);
+    return;
+  }
+  if (btn.dataset.selectBrief) {
+    menuOpen = false;
+    showAttachWarn = false;
+    overridingId = null;
+    await runTool('brief_select', { id: btn.dataset.selectBrief });
+    return;
+  }
+  if (btn.dataset.renameBrief) {
+    menuOpen = false;
+    renamingTitle = true;
+    render();
+    return;
+  }
+  if (btn.dataset.createBrief) {
+    menuOpen = false;
+    showAttachWarn = false;
+    overridingId = null;
+    const ok = await runTool('brief_create', { title: `${t('newBriefPrefix')} ${(snapshot?.briefs?.length || 0) + 1}` });
+    if (ok) showToast(t('toastCreated'));
+    return;
+  }
+  if (menuOpen) menuOpen = false;
+
+  if (btn.dataset.switchView) {
+    view = btn.dataset.switchView;
+    errorText = '';
+    deletingStopId = null;
+    render();
+    return;
+  }
+  if (btn.dataset.filter) { filterMode = btn.dataset.filter; render(); return; }
+  if (btn.dataset.jumpPending) { jumpToNextPending(); return; }
+  if (btn.dataset.toggleKill) {
+    const id = btn.dataset.toggleKill;
+    if (expandedKilledIds.has(id)) expandedKilledIds.delete(id);
+    else expandedKilledIds.add(id);
+    render();
+    return;
+  }
+  if (btn.dataset.pinId) {
+    await pinToChat(btn.dataset.pinId, btn.dataset.pinLabel || '', btn.dataset.pinVal || '');
+    return;
+  }
+  if (btn.dataset.exportMd) {
+    menuOpen = false;
+    await doExportMd();
+    return;
+  }
+  if (btn.dataset.confirmC) {
+    const id = btn.dataset.confirmC;
+    const ok = await runTool('brief_triage_commit', { id, action: 'confirm' });
+    if (ok) {
+      showToast(t('toastConfirmed'), async () => {
+        await runTool('brief_triage_commit', { id, action: 'restore_assumed' });
+      });
+    }
+    return;
+  }
+  if (btn.dataset.killC) {
+    const id = btn.dataset.killC;
+    const ok = await runTool('brief_triage_commit', { id, action: 'kill', reason: t('killManualReason') });
+    if (ok) {
+      showToast(t('toastKilled'), async () => {
+        await runTool('brief_triage_commit', { id, action: 'restore_assumed' });
+      });
+    }
+    return;
+  }
+  if (btn.dataset.runUndo && toast?.undoAction) {
+    const fn = toast.undoAction;
+    toast = null;
+    await fn();
+    return;
+  }
+  if (btn.dataset.resolveOpt) {
+    const answer = btn.dataset.resolveOpt;
+    const ok = await runTool('brief_resolve_question', { answer });
+    if (ok) showToast(t('toastResolved', answer));
+    return;
+  }
+  if (btn.dataset.openOther) { otherOpen = true; render(); return; }
+  if (btn.dataset.cancelOther) { otherOpen = false; render(); return; }
+  if (btn.dataset.saveOther) {
+    const val = document.getElementById('otherInput')?.value?.trim();
+    if (!val) { errorText = t('otherRequired'); render(); return; }
+    otherOpen = false;
+    const ok = await runTool('brief_resolve_question', { answer: val });
+    if (ok) showToast(t('toastResolved', val));
+    return;
+  }
+  if (btn.dataset.applyDiff) { await runTool('brief_apply_diff'); return; }
+  if (btn.dataset.discardDiff) { await runTool('brief_discard_diff'); return; }
+  if (btn.dataset.attach) {
+    const { brief } = snapshot;
+    const hasPending =
+      (brief.commits || []).some((c) => c.type === 'assumed' && !c.supersededBy) ||
+      brief.openQuestion?.status === 'open';
+    if (brief.status !== 'attached' && hasPending) {
+      showAttachWarn = true;
+      render();
+      jumpToNextPending();
+      return;
+    }
+    await doAttach();
+    return;
+  }
+  if (btn.dataset.forceAttach) { await doAttach(); return; }
+  if (btn.dataset.detach) { await doDetach(); return; }
+  if (btn.dataset.openOv) {
+    const id = btn.dataset.openOv;
+    overridingId = overridingId === id ? null : id;
+    overrideErrId = null;
+    render();
+    return;
+  }
+  if (btn.dataset.saveOv) {
+    const id = btn.dataset.saveOv;
+    const reason = document.getElementById('ovInput')?.value?.trim();
+    if (!reason) { overrideErrId = id; render(); return; }
+    overridingId = null;
+    overrideErrId = null;
+    const ok = await runTool('guardrail_override', { id, reason });
+    if (ok) {
+      showToast(t('toastOverridden'), async () => {
+        await runTool('guardrail_override', { id, restore: true });
+      });
+    }
+    return;
+  }
+  if (btn.dataset.restoreG) {
+    const id = btn.dataset.restoreG;
+    const ok = await runTool('guardrail_override', { id, restore: true });
+    if (ok) showToast(t('toastRestoredGuardrail'));
+    return;
+  }
+  if (btn.dataset.toggleRetire) {
+    const action = btn.dataset.curStatus === 'active' ? 'retire' : 'restore';
+    await runTool('stop_doing_update', { id: btn.dataset.toggleRetire, action });
+    return;
+  }
+  if (btn.dataset.askDel) { deletingStopId = btn.dataset.askDel; render(); return; }
+  if (btn.dataset.cancelDel) { deletingStopId = null; render(); return; }
+  if (btn.dataset.confirmDel) {
+    deletingStopId = null;
+    await runTool('stop_doing_update', { id: btn.dataset.confirmDel, action: 'delete' });
+    return;
+  }
+});
+
+root.addEventListener('dblclick', (e) => {
+  if (e.target.closest('.title-switcher')) {
+    menuOpen = false;
+    renamingTitle = true;
+    render();
+  }
+});
+
+async function pollLatestState() {
+  if (polling || busy || menuOpen || renamingTitle || overridingId || otherOpen || document.visibilityState !== 'visible') {
+    return;
+  }
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+    return;
+  }
+  polling = true;
+  try {
+    const res = await app.callServerTool({ name: 'brief_get_state', arguments: {} });
+    const next = res?.structuredContent;
+    if (next?.brief) {
+      const fp = stateFingerprint(next);
+      if (fp && fp !== lastFingerprint) {
+        const hadPrev = Boolean(lastFingerprint);
+        snapshot = next;
+        lastFingerprint = fp;
+        if (hadPrev) flashSyncHint(t('footSynced'));
+        render();
+      }
+    }
+  } catch {
+  } finally {
+    polling = false;
+  }
+}
+
+// Register handlers BEFORE app.connect()
+app.ontoolresult = (result) => setSnapshotFromResult(result);
+app.onhostcontextchanged = (ctx) => applyHostContext(ctx);
+
+render();
+
+(async () => {
+  await app.connect();
+  caps = app.getHostCapabilities() || {};
+  applyHostContext(app.getHostContext());
+  if (!snapshot) {
+    await runTool('brief_get_state');
+  }
+  setInterval(pollLatestState, 1500);
+  window.addEventListener('focus', pollLatestState);
+  document.addEventListener('visibilitychange', pollLatestState);
+})();

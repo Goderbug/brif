@@ -1,0 +1,11 @@
+{
+  "name": "brief-card",
+  "displayName": "brif",
+  "version": "0.1.0",
+  "description": "Compound your clarity. An append-only decision log & auditable rules side pane (MCP App).",
+  "suggestedPrompts": [
+    "/brief Start a new brief from my rough idea",
+    "List my saved briefs and check if any matches this task",
+    "Export the current brief to Markdown"
+  ]
+}

@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BIN = path.resolve(__dirname, '..', 'bin', 'brief-card-server');
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-card-mcp-test-'));
+
+function startClient(dataDir) {
+  const proc = spawn('bash', [BIN, `--data_dir=${dataDir}`], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const rl = readline.createInterface({ input: proc.stdout });
+  const pending = new Map();
+  let nextId = 1;
+
+  rl.on('line', (line) => {
+    const msg = JSON.parse(line);
+    if (msg.id != null && pending.has(msg.id)) {
+      const { resolve } = pending.get(msg.id);
+      pending.delete(msg.id);
+      resolve(msg);
+    }
+  });
+
+  const rpc = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      pending.set(id, { resolve, reject });
+      proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+    });
+
+  const close = () => new Promise((r) => { proc.once('exit', r); proc.kill(); });
+  return { rpc, close };
+}
+
+async function main() {
+  const c1 = startClient(tmpDir);
+  try {
+    // 1. Initialize
+    const init = await c1.rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
+    assert.ok(init.result.capabilities.tools);
+    assert.ok(init.result.capabilities.resources);
+
+    // 2. Resources
+    const rList = await c1.rpc('resources/list');
+    assert.equal(rList.result.resources[0].uri, 'ui://brief-card/app.html');
+    assert.equal(rList.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+
+    const rRead = await c1.rpc('resources/read', { uri: 'ui://brief-card/app.html' });
+    assert.ok(rRead.result.contents[0].text.includes('<!doctype html>'));
+
+    // 3. Tools metadata
+    const tList = await c1.rpc('tools/list');
+    const openTool = tList.result.tools.find((t) => t.name === 'brief_open');
+    assert.equal(openTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
+    assert.ok(tList.result.tools.some((t) => t.name === 'brief_record_delta'));
+    assert.ok(tList.result.tools.some((t) => t.name === 'brief_export_md'));
+
+    // 4. Open clean blank state
+    const opened = await c1.rpc('tools/call', { name: 'brief_open', arguments: {} });
+    assert.equal(opened.result.structuredContent.brief.status, 'draft');
+    assert.equal(opened.result.structuredContent.brief.commits.length, 0);
+    assert.equal(opened.result.structuredContent.activeGuardrails.length, 0);
+
+    // 5. Record batch deltas (established + assumed + killed with shift & reason)
+    const recorded = await c1.rpc('tools/call', {
+      name: 'brief_record_delta',
+      arguments: {
+        title: '桌面截图整理工具',
+        items: [
+          { type: 'established', text: '目标：每天自动归档桌面截图到按日期分类的文件夹' },
+          { type: 'assumed', text: '仅处理 PNG 格式截图，忽略录屏文件' },
+          { type: 'killed', text: '常驻菜单栏悬浮窗', shift: '改为纯后台 launchd 定时任务', reason: '减少视觉打扰与内存占用' },
+        ],
+      },
+    });
+    const commits = recorded.result.structuredContent.brief.commits;
+    assert.equal(recorded.result.structuredContent.brief.title, '桌面截图整理工具');
+    assert.equal(commits.length, 3);
+    assert.equal(commits[2].shift, '改为纯后台 launchd 定时任务');
+    const estId = commits[0].id;
+    const assumedId = commits[1].id;
+
+    // 6. Triage commit (confirm -> restore_assumed -> kill -> confirm)
+    const confirmed = await c1.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: assumedId, action: 'confirm' } });
+    assert.equal(confirmed.result.structuredContent.brief.commits.find((c) => c.id === assumedId).type, 'established');
+    const restored = await c1.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: assumedId, action: 'restore_assumed' } });
+    assert.equal(restored.result.structuredContent.brief.commits.find((c) => c.id === assumedId).type, 'assumed');
+
+    // 7. Diff lifecycle on a real commitId (propose -> apply -> undo)
+    const diffRes = await c1.rpc('tools/call', {
+      name: 'brief_propose_diff',
+      arguments: { commitId: estId, newValue: '目标：每小时自动归档桌面截图并按项目归类' },
+    });
+    assert.equal(diffRes.result.structuredContent.brief.pendingDiff.commitId, estId);
+    assert.ok(diffRes.result.structuredContent.brief.commits[0].text.includes('每天')); // not silently overwritten
+
+    const applied = await c1.rpc('tools/call', { name: 'brief_apply_diff', arguments: {} });
+    assert.ok(applied.result.structuredContent.brief.commits[0].text.includes('每小时'));
+
+    const undone = await c1.rpc('tools/call', { name: 'brief_undo_diff', arguments: {} });
+    assert.ok(undone.result.structuredContent.brief.commits[0].text.includes('每天'));
+
+    // 8. Guardrail add + override requires non-empty reason
+    const addedG = await c1.rpc('tools/call', {
+      name: 'stop_doing_add',
+      arguments: { title: '工具界面禁止放置营销 Hero 区块', why: '拖慢首次操作', when: 'Tool surface' },
+    });
+    const heroId = addedG.result.structuredContent.activeGuardrails[0].id;
+    const badOv = await c1.rpc('tools/call', { name: 'guardrail_override', arguments: { id: heroId, reason: '   ' } });
+    assert.equal(badOv.result.isError, true);
+    const goodOv = await c1.rpc('tools/call', { name: 'guardrail_override', arguments: { id: heroId, reason: '演示落地页需要视觉头图' } });
+    assert.equal(goodOv.result.structuredContent.brief.overrides[heroId].reason, '演示落地页需要视觉头图');
+
+    // 9. Export Markdown (.md) directly to disk
+    const exported = await c1.rpc('tools/call', { name: 'brief_export_md', arguments: { outputDir: tmpDir } });
+    const md = exported.result.structuredContent.markdown;
+    const savedPath = exported.result.structuredContent.savedPath;
+    assert.equal(exported.result.structuredContent.filename, '桌面截图整理工具.md');
+    assert.ok(savedPath && fs.existsSync(savedPath));
+    assert.equal(fs.readFileSync(savedPath, 'utf8'), md);
+    assert.ok(md.includes('# 桌面截图整理工具'));
+    assert.ok(md.includes('## 已确认'));
+    assert.ok(md.includes('## 待确认'));
+    assert.ok(md.includes('~~常驻菜单栏悬浮窗~~ → 改为纯后台 launchd 定时任务'));
+    assert.ok(md.includes('例外：演示落地页需要视觉头图'));
+
+    // 9b. Export Markdown in English explicitly
+    const exportedEn = await c1.rpc('tools/call', { name: 'brief_export_md', arguments: { outputDir: tmpDir, lang: 'en', save: false } });
+    const mdEn = exportedEn.result.structuredContent.markdown;
+    assert.equal(exportedEn.result.structuredContent.lang, 'en');
+    assert.ok(mdEn.includes('## Confirmed'));
+    assert.ok(mdEn.includes('## Rules'));
+
+    // 10. Attach Brief
+    const attached = await c1.rpc('tools/call', { name: 'brief_attach', arguments: {} });
+    assert.equal(attached.result.structuredContent.brief.status, 'attached');
+  } finally {
+    await c1.close();
+  }
+
+  // 11. Restart server on same dataDir and verify persistence + multi-brief + detach
+  const c2 = startClient(tmpDir);
+  try {
+    const reopened = await c2.rpc('tools/call', { name: 'brief_open', arguments: {} });
+    const firstId = reopened.result.structuredContent.brief.id;
+    assert.equal(reopened.result.structuredContent.brief.status, 'attached');
+    assert.equal(reopened.result.structuredContent.brief.commits.length, 3);
+
+    const created = await c2.rpc('tools/call', { name: 'brief_create', arguments: { title: '第二个 Brief', making: '验证多 Brief 隔离' } });
+    assert.equal(created.result.structuredContent.briefs.length, 2);
+    await c2.rpc('tools/call', { name: 'brief_attach', arguments: {} });
+
+    const listed = await c2.rpc('tools/call', { name: 'brief_list', arguments: {} });
+    assert.equal(listed.result.structuredContent.briefs.find((b) => b.id === firstId).status, 'draft');
+
+    const detached = await c2.rpc('tools/call', { name: 'brief_detach', arguments: {} });
+    assert.equal(detached.result.structuredContent.brief.status, 'draft');
+
+    const switched = await c2.rpc('tools/call', { name: 'brief_select', arguments: { id: firstId } });
+    assert.equal(switched.result.structuredContent.brief.id, firstId);
+  } finally {
+    await c2.close();
+  }
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  console.log('ALL 11 BRIEF CARD V3 MCP SERVER TESTS PASSED!');
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
