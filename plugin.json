@@ -2,7 +2,14 @@
   "name": "brief-card",
   "displayName": "brif",
   "version": "0.1.0",
-  "description": "Compound your clarity. An append-only decision log & auditable rules side pane (MCP App).",
+  "description": "Compound your clarity. An append-only decision log & auditable rules side pane for AI coding sessions (MCP App).",
+  "logo": "assets/brif-icon-badge.svg",
+  "author": {
+    "name": "Goderbug",
+    "url": "https://github.com/Goderbug"
+  },
+  "homepage": "https://github.com/Goderbug/brif",
+  "repository": "https://github.com/Goderbug/brif",
   "suggestedPrompts": [
     "/brief Start a new brief from my rough idea",
     "List my saved briefs and check if any matches this task",
