@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "brief-card": {
-      "command": "bash",
-      "args": ["${PLUGIN_ROOT}/bin/brief-card-server", "--data_dir=${PLUGIN_DATA}"]
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/bin/brif-mcp.mjs", "--data_dir=${PLUGIN_DATA}"]
     }
   }
 }

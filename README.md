@@ -29,6 +29,22 @@ Long AI coding conversations drift. Ten screens into a session, confirmed decisi
 
 Requires **Node.js >= 20**. Zero runtime dependencies.
 
+### Antigravity (Recommended — Full Plugin: Side Pane + `/brief` Skill)
+
+Install as an Antigravity plugin to get the **complete experience**: pinned right side pane, `/brief` slash command, automatic semantic continuation across sessions, and persistent Rules:
+
+```bash
+# macOS / Linux
+git clone https://github.com/Goderbug/brif.git ~/.gemini/config/plugins/brif
+```
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\plugins\brif"
+```
+
+Then enable **brif** in Antigravity's **Plugins Manager** and type `/brief` in any chat.
+
 ### Cursor / Claude Code / Windsurf / Claude Desktop
 
 Add `brif` to your MCP configuration:
@@ -47,10 +63,6 @@ Add `brif` to your MCP configuration:
 - Hosts supporting **SEP-1865 MCP Apps** render the interactive side-pane UI automatically (Light & Dark, auto `EN / 中文`).
 - Text-only MCP hosts automatically receive crisp structured decision summaries.
 - Data is stored locally in `~/.brif/` (or pass `--data_dir=/custom/path`).
-
-### Antigravity (Native Side Pane + `/brief` Skill)
-
-Clone or symlink this directory into your Antigravity plugins folder (`~/.gemini/config/plugins/brief-card`) and enable **brif** in Plugins Manager to get the pinned right side pane and `/brief` workflow skill.
 
 ---
 

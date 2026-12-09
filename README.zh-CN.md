@@ -29,6 +29,22 @@
 
 需要 **Node.js >= 20**，零运行时依赖。
 
+### Antigravity（推荐完整版：原生右侧边栏 + `/brief` 命令 + Skill 协议）
+
+以插件方式安装可获得**完整服务体验**（常驻右侧边栏、`/brief` 斜杠命令、跨会话语义接续、规则库持久化）：
+
+```bash
+# macOS / Linux
+git clone https://github.com/Goderbug/brif.git ~/.gemini/config/plugins/brif
+```
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\plugins\brif"
+```
+
+然后在 Antigravity 的 **Plugins Manager（插件管理）** 中启用 **brif**，在任意对话输入 `/brief` 即可开始。
+
 ### Cursor / Claude Code / Windsurf / Claude Desktop
 
 在你的 MCP 配置中加入：
@@ -47,10 +63,6 @@
 - 支持 **SEP-1865 MCP Apps** 的宿主自动渲染交互侧边栏（自适应深浅色与中/英文）；
 - 纯文本 MCP 宿主自动降级返回清晰的结构化决策摘要；
 - 数据默认本地保存在 `~/.brif/`（也可通过 `--data_dir=/path` 自定义目录）。
-
-### Antigravity（原生右侧边栏 + `/brief` 命令）
-
-将本目录克隆或软链到 Antigravity 插件目录（`~/.gemini/config/plugins/brief-card`），在 Plugins Manager 中启用 **brif** 即可直接获得原生右侧边栏与 `/brief` 工作流。
 
 ---
 
