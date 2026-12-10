@@ -83,6 +83,7 @@ function snapshot() {
 
   return {
     version: VERSION,
+    build: BUILD,
     available: true,
     dataDir: DATA_DIR,
     activeBriefId: active.id,
