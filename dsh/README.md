@@ -30,7 +30,7 @@ The first launch runs `npx -y brif-mcp@0.2.0`, which downloads the server once; 
 
 | Half | File | Job |
 | --- | --- | --- |
-| Host | `index.js` | Reads `~/.brif/*.json` and serves `GET /api/brif-pane/v1/state`; forwards actions to the MCP server through `ctx.tools.execute()` on `POST /api/brif-pane/v1/action`. |
+| Host | `index.js` | Reads `~/.brif/*.json` and serves `GET /api/brif-pane/0.2.1/state`; forwards actions to the MCP server through `ctx.tools.execute()` on `POST /api/brif-pane/0.2.1/action`. |
 | Client | `client.js` | Registers a right-sidebar tab type and the `sidebar.right.pane.tab` body, polls state every 2 s, posts actions. |
 
 The brif MCP server stays the only writer of `~/.brif`: the pane never writes those files, so the pane and the agent cannot clobber each other.
@@ -38,6 +38,18 @@ The brif MCP server stays the only writer of `~/.brif`: the pane never writes th
 ## Why not the MCP App?
 
 brif ships its side pane as an SEP-1865 MCP App. DSH does not render MCP Apps, and the DSH plugin practices explicitly rule out embedding a Host-served page in an iframe — that document would not receive DSH theme tokens, light/dark switching, or locale. The pane is therefore ordinary React on the host's own surface, and it borrows brif's geometry and state colours while resolving all colour roles through `--dsw-alias-*` theme aliases.
+
+## Releasing a change to the pane
+
+The route prefix carries `BUILD` in `index.js`, and `client.js` hard-codes the same
+version in `STATE_PATH` / `ACTION_PATH`. **Bump both together with the package
+version** on every release.
+
+This is not cosmetic: a reloaded Host module cannot dispose the previous
+generation's `webServer` registrations, so re-registering an identical path is
+rejected and the browser keeps talking to the disposed context — every pane
+action then fails with `cannot get required service "tools" in inactive context`.
+A new prefix per release avoids that, and stale routes disappear on restart.
 
 ## Known limits
 

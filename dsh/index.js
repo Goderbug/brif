@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const VERSION = 2;
+const BUILD = '0.2.1';
 const DATA_DIR = process.env.BRIF_DATA_DIR || path.join(os.homedir(), '.brif');
 const BRIEF_FILE = path.join(DATA_DIR, 'brief-state.json');
 const RULES_FILE = path.join(DATA_DIR, 'stop-doing.json');
@@ -18,12 +19,14 @@ const TOOL_TIMEOUT_MS = 20000;
 const MAX_BODY_BYTES = 64 * 1024;
 
 /**
- * Versioned route prefix. A reloaded Host module cannot dispose the previous
- * generation's webServer registrations, so a later version must not reuse the
- * same exact path; the stale route disappears when the Harness restarts.
+ * The route prefix carries the bundle version. A reloaded Host module cannot
+ * dispose the previous generation's webServer registrations, so reusing a path
+ * would leave the browser talking to a disposed context — every action would
+ * fail with "cannot get required service". Bumping BUILD on each release keeps
+ * registrations collision-free; stale routes disappear on the next restart.
  */
-const ROUTE_STATE = '/api/brif-pane/v1/state';
-const ROUTE_ACTION = '/api/brif-pane/v1/action';
+const ROUTE_STATE = `/api/brif-pane/${BUILD}/state`;
+const ROUTE_ACTION = `/api/brif-pane/${BUILD}/action`;
 
 function readJson(file, fallback) {
   try {
@@ -63,6 +66,7 @@ function snapshot() {
   if (!state || !Array.isArray(state.briefs) || state.briefs.length === 0) {
     return {
       version: VERSION,
+      build: BUILD,
       available: false,
       dataDir: DATA_DIR,
       activeBriefId: null,
@@ -217,14 +221,17 @@ function describeResult(settled) {
 }
 
 async function callTool(ctx, name, args) {
-  if (!ctx.tools || typeof ctx.tools.execute !== 'function') {
-    throw new Error('tools service unavailable on this plugin context');
+  // A reloaded bundle keeps serving through the previous fiber's route until the
+  // Harness restarts; that context is disposed, so prefer the root context.
+  const tools = ctx.root && ctx.root.tools ? ctx.root.tools : ctx.tools;
+  if (!tools || typeof tools.execute !== 'function') {
+    throw new Error('tools service unavailable');
   }
   const cleaned = {};
   for (const [key, value] of Object.entries(args || {})) {
     if (value !== undefined) cleaned[key] = value;
   }
-  const settled = await ctx.tools.execute({
+  const settled = await tools.execute({
     calls: [
       {
         type: 'tool-call',
