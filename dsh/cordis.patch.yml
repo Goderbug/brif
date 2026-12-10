@@ -1,0 +1,15 @@
+- insert:
+    - id: brif-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: brif
+        transport: stdio
+        command: npx
+        args:
+          - '-y'
+          - 'brif-mcp@0.2.0'
+        startupTimeoutMs: 60000
+        failOnStartupError: true
+
+    - id: brif-pane
+      name: 'brif-dsh'

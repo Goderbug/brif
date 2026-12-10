@@ -45,6 +45,12 @@ git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\
 
 Then enable **brif** in Antigravity's **Plugins Manager** and type `/brief` in any chat.
 
+### DeepSeek Harness
+
+DSH gets a native right-sidebar pane on top of the MCP tools, installed as one
+plugin bundle. See [`dsh/`](./dsh/README.md) and the
+[`dsh-v0.2.0` release](https://github.com/Goderbug/brif/releases).
+
 ### Cursor / Claude Code / Windsurf / Claude Desktop
 
 Add `brif` to your MCP configuration:

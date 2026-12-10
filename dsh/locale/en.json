@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "brif for DSH",
+    "description": "Adds brif to DeepSeek Harness in one install: 20 mcp__brif__* tools for the append-only decision log, plus a native right-sidebar pane. The pane shows confirmed decisions, AI assumptions you can confirm or drop inline, dropped options with their reason, a pending suggested edit, and the rules library, with per-brief Override (reason required) and Restore for rules, Pause/Enable/Delete in the library, brief switching, rename, new brief, and an EN/中文 switch. It reads ~/.brif, which the brif MCP server owns, and refreshes every two seconds; every action is forwarded to the MCP server, so it stays the only writer. Requires network access on first use because the server launches through npx; open the pane from the right sidebar's guide. Turning the plugin off removes the tools and the pane and leaves ~/.brif untouched."
+  }
+}
