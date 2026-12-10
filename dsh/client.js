@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-brif-pane',
+  id: 'brif-dsh',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
