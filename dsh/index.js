@@ -8,9 +8,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const VERSION = 2;
-const BUILD = '0.2.1';
+const BUILD = '0.2.4';
 const DATA_DIR = process.env.BRIF_DATA_DIR || path.join(os.homedir(), '.brif');
 const BRIEF_FILE = path.join(DATA_DIR, 'brief-state.json');
 const RULES_FILE = path.join(DATA_DIR, 'stop-doing.json');
@@ -67,6 +68,7 @@ function snapshot() {
     return {
       version: VERSION,
       build: BUILD,
+      skillStatus,
       available: false,
       dataDir: DATA_DIR,
       activeBriefId: null,
@@ -84,6 +86,7 @@ function snapshot() {
   return {
     version: VERSION,
     build: BUILD,
+    skillStatus,
     available: true,
     dataDir: DATA_DIR,
     activeBriefId: active.id,
@@ -273,7 +276,83 @@ async function readBody(req) {
   return text.trim() ? JSON.parse(text) : {};
 }
 
-export const inject = ['webServer', 'tools'];
+/** Locate files inside this installed bundle without depending on the process cwd. */
+const SELF_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SKILL_FILE = path.join(SELF_DIR, 'skills', 'brief', 'SKILL.md');
+
+/**
+ * Split a SKILL.md into frontmatter and body. Only the keys the registry needs are
+ * read; the `>-` folded form the brif skill uses is supported.
+ */
+function parseSkillMarkdown(raw) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+  if (!match) return { meta: {}, content: raw };
+  const lines = match[1].split(/\r?\n/);
+  const meta = {};
+  for (let i = 0; i < lines.length; i += 1) {
+    const found = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(lines[i]);
+    if (!found) continue;
+    const [, key, rawValue] = found;
+    if (rawValue === '>-' || rawValue === '>' || rawValue === '|' || rawValue === '|-') {
+      const parts = [];
+      let j = i + 1;
+      while (j < lines.length && /^\s+\S/.test(lines[j])) {
+        parts.push(lines[j].trim());
+        j += 1;
+      }
+      i = j - 1;
+      meta[key] = parts.join(rawValue.startsWith('>') ? ' ' : '\n');
+    } else {
+      meta[key] = rawValue.replace(/^['"]|['"]$/g, '');
+    }
+  }
+  return { meta, content: raw.slice(match[0].length) };
+}
+
+/**
+ * Register brif's decision-log protocol as an embedded skill.
+ *
+ * The protocol is half the product: without it an agent has the tools but no rule
+ * for what counts as a decision, and the log fills with restated conversation. The
+ * skill ships inside this bundle so a DSH install gets both halves in one step.
+ */
+let skillStatus = { registered: false, reason: 'not attempted' };
+
+function registerBundledSkill(ctx) {
+  let skills;
+  try {
+    skills = ctx.skills;
+  } catch (error) {
+    skillStatus = { registered: false, reason: `service access failed: ${error && error.message ? error.message : error}` };
+    console.warn('[brif] skill service unavailable; brief protocol not registered:', error);
+    return;
+  }
+  if (!skills || typeof skills.register !== 'function') {
+    skillStatus = { registered: false, reason: `service missing (${typeof skills})` };
+    console.warn('[brif] skill service missing; brief protocol not registered');
+    return;
+  }
+  try {
+    const { meta, content } = parseSkillMarkdown(fs.readFileSync(SKILL_FILE, 'utf8'));
+    const registration = {
+      name: meta.name || 'brief',
+      description: meta.description || 'Append-only decision log and auditable rules protocol.',
+      content,
+      // Required by the registry: origin bucket reported to discovery consumers.
+      source: 'bundled',
+      path: SKILL_FILE,
+    };
+    if (meta.whenToUse) registration.whenToUse = meta.whenToUse;
+    skills.register(registration);
+    skillStatus = { registered: true, name: registration.name, chars: registration.content.length };
+    console.log(`[brif] registered skill "${registration.name}" from the bundle`);
+  } catch (error) {
+    skillStatus = { registered: false, reason: `register threw: ${error && error.message ? error.message : error}` };
+    console.warn('[brif] skill registration failed:', error);
+  }
+}
+
+export const inject = ['webServer', 'tools', 'skills'];
 
 function registerRoute(ctx, path, handler) {
   try {
@@ -284,6 +363,8 @@ function registerRoute(ctx, path, handler) {
 }
 
 export function apply(ctx) {
+  registerBundledSkill(ctx);
+
   registerRoute(ctx, ROUTE_STATE, (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       sendJson(res, 405, { error: 'method not allowed' });

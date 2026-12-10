@@ -1,6 +1,6 @@
 {
   "name": "brif-dsh",
-  "version": "0.2.1",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "brif for DeepSeek Harness: the MCP decision log plus a native right-sidebar pane.",
@@ -21,6 +21,7 @@
     "index.js",
     "client.js",
     "cordis.patch.yml",
+    "skills",
     "locale/*.json",
     "icon.svg",
     "README.md"

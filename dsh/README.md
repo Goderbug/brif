@@ -26,6 +26,16 @@ The first launch runs `npx -y brif-mcp@0.2.0`, which downloads the server once; 
 | Rules library | Every rule with rationale and status, **Pause** / **Enable**, **Delete** with a confirm step, and a form to add a rule. |
 | Footer | Attach state, `.md` export, Attach/Detach. `EN` / `中文` switch persists. |
 
+## The protocol skill ships with the bundle
+
+brif is two halves: the tools, and the rule for *what counts as a decision*. The second
+half lives in `skills/brief/SKILL.md`. `index.js` reads that file from its own directory
+(`import.meta.url`) and registers it with `ctx.skills.register({ source: 'bundled' })`,
+so a DSH install gets both halves in one step — no manual skill setup.
+
+`GET /api/brif-pane/0.2.4/state` reports `skillStatus` so a failed registration is
+visible instead of silent.
+
 ## How it is wired
 
 | Half | File | Job |

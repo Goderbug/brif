@@ -7,8 +7,8 @@ window.__ModuleLoader__.load({
     const NS = 'brif-pane';
     const TAB_ID = 'brif-pane';
     const TAB_KIND = 'brif';
-    const STATE_PATH = '/api/brif-pane/0.2.1/state';
-    const ACTION_PATH = '/api/brif-pane/0.2.1/action';
+    const STATE_PATH = '/api/brif-pane/0.2.4/state';
+    const ACTION_PATH = '/api/brif-pane/0.2.4/action';
     const POLL_MS = 2000;
     const LANG_KEY = 'brif-pane.lang';
 
