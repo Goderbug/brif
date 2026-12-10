@@ -12,6 +12,12 @@ function formatLocalTime(iso) {
 const VALID_COMMIT_TYPES = new Set(['established', 'assumed', 'killed']);
 const VALID_PROVENANCE = new Set(['assumed', 'you_said', 'edited']);
 
+export const DEFAULT_TITLE = 'New Brief';
+const DEFAULT_TITLES = new Set(['New Brief', '新 Brief']);
+export function isDefaultTitle(t) {
+  return !t || DEFAULT_TITLES.has(String(t).trim());
+}
+
 function defaultStopDoing() {
   return [];
 }
@@ -38,7 +44,7 @@ function normalizeCommit(raw = {}) {
 function blankBrief(input = {}) {
   return {
     id: `brief-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : '新 Brief',
+    title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : DEFAULT_TITLE,
     from: typeof input.from === 'string' ? input.from.trim() : '',
     commits: [],
     openQuestion: null,
@@ -76,7 +82,7 @@ function migrateBrief(b) {
     commits.push(normalizeCommit({ type: 'established', text: `目标：${b.making.trim()}`, createdAt: now }));
   }
   if (!isPlaceholder(b.firstProof)) {
-    commits.push(normalizeCommit({ type: 'established', text: `首批验证：${b.firstProof.trim()}`, createdAt: now }));
+    commits.push(normalizeCommit({ type: 'established', id: 'firstProof', text: `First proof: ${b.firstProof.trim()}`, createdAt: now }));
   }
   if (b.openQuestion && b.openQuestion.status !== 'open' && b.openQuestion.answer && commits.length > 0) {
     commits.push(normalizeCommit({ type: 'established', text: `范围：${b.openQuestion.answer}`, createdAt: now }));
@@ -97,7 +103,7 @@ function migrateBrief(b) {
       commits.push(normalizeCommit({
         type: 'killed',
         text: p,
-        reason: '明确排除在当前范围之外',
+        reason: 'Explicitly out of scope',
         createdAt: now,
       }));
     }
@@ -105,7 +111,7 @@ function migrateBrief(b) {
 
   return {
     id: b.id || `brief-${Date.now()}`,
-    title: b.title || '新 Brief',
+    title: b.title || DEFAULT_TITLE,
     from: b.from || '',
     commits: commits.filter(Boolean),
     openQuestion: b.openQuestion && b.openQuestion.status === 'open' ? b.openQuestion : null,
@@ -119,7 +125,7 @@ function migrateBrief(b) {
 }
 
 function defaultState() {
-  const b = blankBrief({ title: '新 Brief' });
+  const b = blankBrief({ title: DEFAULT_TITLE });
   return {
     version: 3,
     activeBriefId: b.id,
@@ -210,10 +216,11 @@ export class BriefStore {
   listBriefs() {
     const state = this.getState();
     return state.briefs.map((b) => {
-      const firstEst = (b.commits || []).find((c) => c.type === 'established');
+      const making = (b.commits || []).find((c) => c.id === 'making');
+      const firstEst = making || (b.commits || []).find((c) => c.type === 'established');
       return {
         id: b.id,
-        title: b.title || '新 Brief',
+        title: b.title || DEFAULT_TITLE,
         summary: firstEst ? firstEst.text : '',
         commitCount: (b.commits || []).length,
         status: b.status || 'draft',
@@ -227,7 +234,7 @@ export class BriefStore {
     const state = this.getState();
     const next = blankBrief(input);
     if (typeof input.making === 'string' && !isPlaceholder(input.making)) {
-      next.commits.push(normalizeCommit({ type: 'established', text: input.making.trim() }));
+      next.commits.push(normalizeCommit({ id: 'making', type: 'established', text: input.making.trim() }));
     }
     if (Array.isArray(input.commits)) {
       for (const c of input.commits) {
@@ -338,7 +345,7 @@ export class BriefStore {
     } else if (action === 'kill') {
       target.type = 'killed';
       if (reason && String(reason).trim()) target.reason = String(reason).trim();
-      else if (!target.reason) target.reason = '用户在侧边栏人工否决';
+      else if (!target.reason) target.reason = 'Dropped manually';
       if (shift && String(shift).trim()) target.shift = String(shift).trim();
     } else if (action === 'restore_assumed') {
       target.type = 'assumed';
@@ -373,7 +380,7 @@ export class BriefStore {
         else base.commits.push(normalizeCommit({ id: 'making', type: 'established', text }));
       }
       if (typeof input.firstProof === 'string' && !isPlaceholder(input.firstProof)) {
-        const text = `首批验证：${input.firstProof.trim()}`;
+        const text = `First proof: ${input.firstProof.trim()}`;
         const existing = base.commits.find((c) => c.id === 'firstProof');
         if (existing) existing.text = text;
         else base.commits.push(normalizeCommit({ id: 'firstProof', type: 'established', text }));
@@ -400,7 +407,7 @@ export class BriefStore {
         const parts = input.notDoing.split(/[;；\n]+/).map((s) => s.trim()).filter(Boolean);
         for (const p of parts) {
           if (!base.commits.some((c) => c.type === 'killed' && c.text === p)) {
-            base.commits.push(normalizeCommit({ type: 'killed', text: p, reason: '明确排除在当前范围之外' }));
+            base.commits.push(normalizeCommit({ type: 'killed', text: p, reason: 'Explicitly out of scope' }));
           }
         }
       }
@@ -429,11 +436,12 @@ export class BriefStore {
     const val = String(answer || '').trim();
     if (!val) throw new Error('Answer cannot be empty.');
     const brief = this.getBrief();
-    const qText = brief.openQuestion?.text || '决策';
-    if (brief.openQuestion) {
-      brief.openQuestion.answer = val;
-      brief.openQuestion.status = 'resolved';
+    if (!brief.openQuestion || brief.openQuestion.status !== 'open') {
+      throw new Error('No open decision to resolve. Use brief_record_delta to record a new decision instead.');
     }
+    const qText = brief.openQuestion.text;
+    brief.openQuestion.answer = val;
+    brief.openQuestion.status = 'resolved';
     brief.commits = brief.commits || [];
     brief.commits.push(normalizeCommit({
       type: 'established',
@@ -475,7 +483,7 @@ export class BriefStore {
     brief.pendingDiff = {
       id: `diff-${Date.now()}`,
       commitId: commit.id,
-      label: commit.type === 'assumed' ? 'AI 推测' : commit.type === 'killed' ? '已排除' : '已确认',
+      label: commit.type === 'assumed' ? 'Assumed' : commit.type === 'killed' ? 'Dropped' : 'Confirmed',
       oldValue: commit.text,
       newValue: next,
       reason: reason ? String(reason).trim() : '',

@@ -39,15 +39,19 @@ function startClient(dataDir) {
 async function main() {
   const c1 = startClient(tmpDir);
   try {
-    // 1. Initialize
-    const init = await c1.rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
+    // 1. Initialize & protocol version negotiation
+    const init = await c1.rpc('initialize', { protocolVersion: '2099-01-01', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
     assert.ok(init.result.capabilities.tools);
     assert.ok(init.result.capabilities.resources);
+    assert.equal(init.result.protocolVersion, '2025-06-18');
 
-    // 2. Resources
+    // 2. Resources & resource templates
     const rList = await c1.rpc('resources/list');
     assert.equal(rList.result.resources[0].uri, 'ui://brief-card/app.html');
     assert.equal(rList.result.resources[0].mimeType, 'text/html;profile=mcp-app');
+
+    const rTemplates = await c1.rpc('resources/templates/list');
+    assert.deepEqual(rTemplates.result.resourceTemplates, []);
 
     const rRead = await c1.rpc('resources/read', { uri: 'ui://brief-card/app.html' });
     assert.ok(rRead.result.contents[0].text.includes('<!doctype html>'));
@@ -84,6 +88,17 @@ async function main() {
     const estId = commits[0].id;
     const assumedId = commits[1].id;
 
+    // 5b. Text-host Markdown summary includes reason on dropped items
+    const summaryMd = recorded.result.content[0].text;
+    assert.ok(summaryMd.includes('## Confirmed (1)'));
+    assert.ok(summaryMd.includes('## Assumed (1)'));
+    assert.ok(summaryMd.includes('## Dropped (1)'));
+    assert.ok(summaryMd.includes('Reason: 减少视觉打扰与内存占用'));
+
+    // 5c. Resolving when no open question exists returns isError
+    const badResolve = await c1.rpc('tools/call', { name: 'brief_resolve_question', arguments: { answer: 'anything' } });
+    assert.equal(badResolve.result.isError, true);
+
     // 6. Triage commit (confirm -> restore_assumed -> kill -> confirm)
     const confirmed = await c1.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: assumedId, action: 'confirm' } });
     assert.equal(confirmed.result.structuredContent.brief.commits.find((c) => c.id === assumedId).type, 'established');
@@ -114,6 +129,14 @@ async function main() {
     assert.equal(badOv.result.isError, true);
     const goodOv = await c1.rpc('tools/call', { name: 'guardrail_override', arguments: { id: heroId, reason: '演示落地页需要视觉头图' } });
     assert.equal(goodOv.result.structuredContent.brief.overrides[heroId].reason, '演示落地页需要视觉头图');
+
+    // 8b. stop_doing_list text output exposes rule id, title, when, and override
+    const rulesList = await c1.rpc('tools/call', { name: 'stop_doing_list', arguments: {} });
+    const rulesText = rulesList.result.content[0].text;
+    assert.ok(rulesText.includes(`[${heroId}]`));
+    assert.ok(rulesText.includes('工具界面禁止放置营销 Hero 区块'));
+    assert.ok(rulesText.includes('Tool surface'));
+    assert.ok(rulesText.includes('Override: 演示落地页需要视觉头图'));
 
     // 9. Export Markdown (.md) directly to disk
     const exported = await c1.rpc('tools/call', { name: 'brief_export_md', arguments: { outputDir: tmpDir } });
@@ -152,10 +175,16 @@ async function main() {
 
     const created = await c2.rpc('tools/call', { name: 'brief_create', arguments: { title: '第二个 Brief', making: '验证多 Brief 隔离' } });
     assert.equal(created.result.structuredContent.briefs.length, 2);
+    // Upserting making on a brief created with making updates in place (no duplicate commit)
+    const upserted = await c2.rpc('tools/call', { name: 'brief_upsert', arguments: { making: '验证多 Brief 隔离（已更新）' } });
+    assert.equal(upserted.result.structuredContent.brief.commits.filter((c) => c.id === 'making').length, 1);
+
     await c2.rpc('tools/call', { name: 'brief_attach', arguments: {} });
 
     const listed = await c2.rpc('tools/call', { name: 'brief_list', arguments: {} });
     assert.equal(listed.result.structuredContent.briefs.find((b) => b.id === firstId).status, 'draft');
+    assert.ok(listed.result.content[0].text.includes('验证多 Brief 隔离（已更新）'));
+    assert.ok(!listed.result.content[0].text.includes('未填写目标'));
 
     const detached = await c2.rpc('tools/call', { name: 'brief_detach', arguments: {} });
     assert.equal(detached.result.structuredContent.brief.status, 'draft');

@@ -15,7 +15,8 @@ import { BriefStore } from './store.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://brief-card/app.html';
-const SERVER_INFO = { name: 'brif', version: '0.1.0' };
+const SERVER_INFO = { name: 'brif', version: '0.2.0' };
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Parse --data_dir=... (defaults to ~/.brif so npx installs persist safely across runs)
 let dataDir = path.join(os.homedir(), '.brif');
@@ -56,9 +57,9 @@ const BOTH_META = {
 const TOOLS = [
   {
     name: 'brief_open',
-    title: 'Open Brief Card',
+    title: 'Open Brief',
     description:
-      'Open or refresh the pinned Brief Card in the Antigravity side pane. Call with empty arguments `{}` to display the current settled consensus, open decision, assumptions (assumed vs you_said), and active Stop Doing guardrails.',
+      'Open or refresh the active Brief (renders an interactive side pane on MCP App hosts, or returns a structured Markdown view on text-only hosts). Call with `{}` to view confirmed decisions, AI assumptions, dropped items, and active rules.',
     inputSchema: { type: 'object', properties: {} },
     _meta: PANE_META,
   },
@@ -116,11 +117,14 @@ const TOOLS = [
     name: 'brief_export_md',
     title: 'Export Brief as Markdown',
     description:
-      'Export the active (or specified) Brief as a clean, shareable Markdown document including settled consensus, pending AI assumptions, rejected shifts, and audited Stop Doing guardrails.',
+      'Export the active (or specified) Brief as a clean, shareable Markdown document including confirmed decisions, pending assumptions, dropped items, and audited rules.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Optional Brief ID; defaults to active Brief.' },
+        outputDir: { type: 'string', description: 'Optional directory path to save the .md file (defaults to ~/Downloads, falling back to dataDir/exports).' },
+        save: { type: 'boolean', description: 'Whether to write the .md file to disk (default true).' },
+        lang: { type: 'string', enum: ['en', 'zh'], description: 'Optional output language; auto-detected from Brief content if omitted.' },
       },
     },
     _meta: BOTH_META,
@@ -129,7 +133,7 @@ const TOOLS = [
     name: 'brief_upsert',
     title: 'Create or Update Brief',
     description:
-      'Create a new Brief or update the active Brief in the side pane. Always mark each assumption provenance explicitly as "assumed" (AI-inferred) or "you_said" (user-stated), and include at most ONE blocking openQuestion.',
+      'Create a new Brief or update the active Brief. Prefer brief_record_delta for incremental updates. Mark each assumption provenance explicitly as "assumed" (AI-inferred) or "you_said" (user-stated).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -243,7 +247,7 @@ const TOOLS = [
     name: 'brief_create',
     title: 'Create New Brief',
     description:
-      'Create a brand-new draft Brief and switch the side pane to it while preserving all previous Briefs.',
+      'Create a brand-new draft Brief and switch to it while preserving all previous Briefs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -257,7 +261,7 @@ const TOOLS = [
   {
     name: 'brief_select',
     title: 'Switch Active Brief',
-    description: 'Switch the side pane to an existing saved Brief by its id.',
+    description: 'Switch the active Brief to an existing saved Brief by its id.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -329,26 +333,76 @@ const TOOLS = [
   },
 ];
 
-function summarizeText(snapshot, prefix = '') {
-  const { brief, activeGuardrails } = snapshot;
+function formatRuleLine(g, overrides = {}) {
+  const ov = overrides?.[g.id];
+  const meta = [g.when, g.status !== 'active' ? g.status : ''].filter(Boolean).join(', ');
+  const suffix = meta ? ` (${meta})` : '';
+  if (ov) return `- [${g.id}] ~~${g.title}~~${suffix} *(Override: ${ov.reason})*`;
+  return `- [${g.id}] ${g.title}${suffix}`;
+}
+
+function summarizeText(snapshot, prefix = '', { includeAllRules = false } = {}) {
+  const { brief, activeGuardrails, stopDoing } = snapshot;
   const commits = brief.commits || [];
   const lines = [];
-  if (prefix) lines.push(prefix);
-  lines.push(`Brief: ${brief.title} [${brief.status.toUpperCase()}]`);
+  if (prefix) {
+    lines.push(prefix);
+    lines.push('');
+  }
+  lines.push(`# ${brief.title} [${brief.status.toUpperCase()}]`);
+
   const est = commits.filter((c) => c.type === 'established');
   const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
   const killed = commits.filter((c) => c.type === 'killed');
-  if (est.length) lines.push(`Established (${est.length}): ${est.map((c) => `[${c.id}] ${c.text}`).join(' | ')}`);
-  if (assumed.length) lines.push(`AI-assumed (${assumed.length}): ${assumed.map((c) => `[${c.id}] ${c.text}`).join(' | ')}`);
-  if (killed.length) lines.push(`Killed (${killed.length}): ${killed.map((c) => c.shift ? `${c.text} -> ${c.shift}` : c.text).join(' | ')}`);
+
+  if (est.length) {
+    lines.push('');
+    lines.push(`## Confirmed (${est.length})`);
+    for (const c of est) lines.push(`- [${c.id}] ${c.text}`);
+  }
+  if (assumed.length) {
+    lines.push('');
+    lines.push(`## Assumed (${assumed.length})`);
+    for (const c of assumed) lines.push(`- [${c.id}] ${c.text}`);
+  }
+  if (killed.length) {
+    lines.push('');
+    lines.push(`## Dropped (${killed.length})`);
+    for (const c of killed) {
+      let line = `- [${c.id}] ~~${c.text}~~`;
+      if (c.shift) line += ` -> ${c.shift}`;
+      if (c.reason) line += ` *(Reason: ${c.reason})*`;
+      lines.push(line);
+    }
+  }
   if (brief.openQuestion?.status === 'open') {
-    lines.push(`Open decision (BLOCKING): ${brief.openQuestion.text}`);
+    lines.push('');
+    lines.push('## Open Decision (BLOCKING)');
+    lines.push(`- ${brief.openQuestion.text}`);
+    if (brief.openQuestion.options?.length) {
+      lines.push(`  Options: ${brief.openQuestion.options.join(' / ')}`);
+    }
   }
   if (brief.pendingDiff) {
-    lines.push(`Pending diff (${brief.pendingDiff.commitId}): "${brief.pendingDiff.oldValue}" -> "${brief.pendingDiff.newValue}"`);
+    lines.push('');
+    lines.push('## Suggested Edit (Pending)');
+    lines.push(`- [${brief.pendingDiff.commitId}] "${brief.pendingDiff.oldValue}" -> "${brief.pendingDiff.newValue}"${brief.pendingDiff.reason ? ` (${brief.pendingDiff.reason})` : ''}`);
   }
-  const overrides = Object.keys(brief.overrides || {}).length;
-  lines.push(`Guardrails: ${activeGuardrails.length} active${overrides ? ` (${overrides} overridden)` : ''}`);
+
+  const rulesToShow = includeAllRules ? (stopDoing || []) : (activeGuardrails || []);
+  lines.push('');
+  if (rulesToShow.length) {
+    const label = includeAllRules
+      ? `## Rules (${activeGuardrails.length} active / ${stopDoing.length} total)`
+      : `## Rules (${activeGuardrails.length} active)`;
+    lines.push(label);
+    for (const g of rulesToShow) {
+      lines.push(formatRuleLine(g, brief.overrides));
+    }
+  } else {
+    lines.push('## Rules (0 active)');
+  }
+
   return lines.join('\n');
 }
 
@@ -392,7 +446,7 @@ function handleToolCall(name, args = {}) {
       }
       case 'brief_upsert':
         snapshot = store.upsertBrief(args);
-        prefix = 'Brief updated and synced to side pane.';
+        prefix = 'Brief updated.';
         break;
       case 'brief_propose_diff':
         snapshot = store.proposeDiff(args);
@@ -425,7 +479,7 @@ function handleToolCall(name, args = {}) {
       case 'brief_list': {
         snapshot = store.getSnapshot();
         const listLines = (snapshot.briefs || []).map(
-          (b) => `- [${b.id}] ${b.title} (${b.status}${b.isActive ? ', active' : ''}): ${b.making || '未填写目标'}`
+          (b) => `- [${b.id}] ${b.title} (${b.status}${b.isActive ? ', active' : ''}): ${b.summary || '(empty)'}`
         );
         return {
           content: [{ type: 'text', text: `Saved Briefs (${snapshot.briefs.length}):\n${listLines.join('\n')}` }],
@@ -440,10 +494,14 @@ function handleToolCall(name, args = {}) {
         snapshot = store.selectBrief(args.id);
         prefix = `Switched active Brief to "${snapshot.brief.title}".`;
         break;
-      case 'stop_doing_list':
+      case 'stop_doing_list': {
         snapshot = store.getSnapshot();
-        prefix = `Loaded ${snapshot.stopDoing.length} Stop Doing rules (${snapshot.activeGuardrails.length} active).`;
-        break;
+        const prefixText = `Loaded ${snapshot.stopDoing.length} rules (${snapshot.activeGuardrails.length} active).`;
+        return {
+          content: [{ type: 'text', text: summarizeText(snapshot, prefixText, { includeAllRules: true }) }],
+          structuredContent: snapshot,
+        };
+      }
       case 'stop_doing_add':
         snapshot = store.addStopDoing(args);
         prefix = `Saved Stop Doing rule: "${args.title}".`;
@@ -487,7 +545,10 @@ function handleMessage(msg) {
   if (id === undefined || id === null) return;
 
   if (method === 'initialize') {
-    const protocolVersion = params?.protocolVersion || '2025-03-26';
+    const requested = params?.protocolVersion;
+    const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+      ? requested
+      : SUPPORTED_PROTOCOL_VERSIONS[0];
     send({
       jsonrpc: '2.0',
       id,
@@ -527,14 +588,19 @@ function handleMessage(msg) {
         resources: [
           {
             uri: APP_URI,
-            name: 'Brief Card Side Pane',
-            description: 'Synchronized visual Brief Card & Stop Doing guardrails for Antigravity.',
+            name: 'brif Side Pane',
+            description: 'Append-only decision log & auditable rules side pane (MCP App).',
             mimeType: 'text/html;profile=mcp-app',
             _meta: { ui: { prefersBorder: false } },
           },
         ],
       },
     });
+    return;
+  }
+
+  if (method === 'resources/templates/list') {
+    send({ jsonrpc: '2.0', id, result: { resourceTemplates: [] } });
     return;
   }
 

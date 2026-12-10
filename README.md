@@ -61,8 +61,20 @@ Add `brif` to your MCP configuration:
 ```
 
 - Hosts supporting **SEP-1865 MCP Apps** render the interactive side-pane UI automatically (Light & Dark, auto `EN / 中文`).
-- Text-only MCP hosts automatically receive crisp structured decision summaries.
-- Data is stored locally in `~/.brif/` (or pass `--data_dir=/custom/path`).
+- Text-only MCP hosts (CLI agents, DSH, Claude Code, etc.) receive a first-class structured Markdown view with item/rule IDs for direct follow-up operations.
+- Data is stored locally in `~/.brif/` (pass `--data_dir=/custom/path` to override).
+- If `npx` fails due to local npm cache permissions (`EPERM`), clone the repo and run directly with Node:
+
+```json
+{
+  "mcpServers": {
+    "brif": {
+      "command": "node",
+      "args": ["/path/to/brif/bin/brif-mcp.mjs", "--data_dir=/custom/data/dir"]
+    }
+  }
+}
+```
 
 ---
 

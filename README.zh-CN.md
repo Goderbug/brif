@@ -61,8 +61,20 @@ git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\
 ```
 
 - 支持 **SEP-1865 MCP Apps** 的宿主自动渲染交互侧边栏（自适应深浅色与中/英文）；
-- 纯文本 MCP 宿主自动降级返回清晰的结构化决策摘要；
-- 数据默认本地保存在 `~/.brif/`（也可通过 `--data_dir=/path` 自定义目录）。
+- 纯文本 MCP 宿主（CLI / DSH / Claude Code 等）返回一等公民级别的结构化 Markdown 视图，完整暴露条目与规则 `id` 以便直接操作；
+- 数据默认本地保存在 `~/.brif/`（可通过 `--data_dir=/path` 自定义目录）；
+- 如果本机 `~/.npm` 缓存权限导致 `npx` 报 `EPERM`，可直接克隆仓库用 `node` 启动：
+
+```json
+{
+  "mcpServers": {
+    "brif": {
+      "command": "node",
+      "args": ["/path/to/brif/bin/brif-mcp.mjs", "--data_dir=/custom/data/dir"]
+    }
+  }
+}
+```
 
 ---
 
