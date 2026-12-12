@@ -16,19 +16,23 @@ import { BriefStore } from './store.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://brief-card/app.html';
-const SERVER_INFO = { name: 'brif', version: '0.3.0' };
+const SERVER_INFO = { name: 'brif', version: '0.4.0' };
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
-// Parse --data_dir=... (defaults to ~/.brif so npx installs persist safely across runs)
+// Parse --data_dir=..., --consumer_id=..., --session_id=... (defaults to ~/.brif)
 let dataDir = path.join(os.homedir(), '.brif');
 /** Optional override for this connection's event-consumer id. */
 let explicitConsumerId = null;
+/** Optional default chat session id for scoping Briefs to this conversation. */
+let explicitSessionId = null;
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg.startsWith('--data_dir=')) dataDir = arg.slice('--data_dir='.length);
   else if (arg === '--data_dir' && process.argv[i + 1]) dataDir = process.argv[++i];
   else if (arg.startsWith('--consumer_id=')) explicitConsumerId = arg.slice('--consumer_id='.length);
   else if (arg === '--consumer_id' && process.argv[i + 1]) explicitConsumerId = process.argv[++i];
+  else if (arg.startsWith('--session_id=')) explicitSessionId = arg.slice('--session_id='.length);
+  else if (arg === '--session_id' && process.argv[i + 1]) explicitSessionId = process.argv[++i];
 }
 
 const store = new BriefStore(dataDir);
@@ -379,7 +383,19 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {} },
     _meta: APP_ONLY_META,
   },
-];
+].map((tool) => ({
+  ...tool,
+  inputSchema: {
+    ...tool.inputSchema,
+    properties: {
+      ...(tool.inputSchema?.properties || {}),
+      sessionId: {
+        type: 'string',
+        description: 'Optional chat session ID to bind/isolate this Brief to a specific conversation.',
+      },
+    },
+  },
+}));
 
 function formatRuleLine(g, overrides = {}) {
   const ov = overrides?.[g.id];
@@ -390,8 +406,7 @@ function formatRuleLine(g, overrides = {}) {
 }
 
 function summarizeText(snapshot, prefix = '', { includeAllRules = false, humanEvents = [] } = {}) {
-  const { brief, activeGuardrails, stopDoing } = snapshot;
-  const commits = brief.commits || [];
+  const { brief, activeGuardrails, stopDoing, suggestedBrief } = snapshot;
   const lines = [];
   const humanBlock = formatEventSummary(humanEvents);
   if (humanBlock) {
@@ -402,6 +417,29 @@ function summarizeText(snapshot, prefix = '', { includeAllRules = false, humanEv
     lines.push(prefix);
     lines.push('');
   }
+
+  if (!brief) {
+    lines.push('# (No Brief bound to this session yet) [UNBOUND]');
+    lines.push('');
+    lines.push('- Start recording decisions with `brief_record_delta` (auto-creates a new Brief for this session), or create one with `brief_create`.');
+    if (suggestedBrief) {
+      lines.push(`- Or continue a saved Brief with \`brief_select({ id: "${suggestedBrief.id}" })\`: ${suggestedBrief.title}`);
+    }
+    const rulesToShow = includeAllRules ? (stopDoing || []) : (activeGuardrails || []);
+    lines.push('');
+    if (rulesToShow.length) {
+      const label = includeAllRules
+        ? `## Rules (${activeGuardrails.length} active / ${stopDoing.length} total)`
+        : `## Rules (${activeGuardrails.length} active)`;
+      lines.push(label);
+      for (const g of rulesToShow) lines.push(formatRuleLine(g, {}));
+    } else {
+      lines.push('## Rules (0 active)');
+    }
+    return lines.join('\n');
+  }
+
+  const commits = brief.commits || [];
   lines.push(`# ${brief.title} [${brief.status.toUpperCase()}]`);
 
   const est = commits.filter((c) => c.type === 'established');
@@ -498,27 +536,32 @@ function handleToolCall(name, args = {}) {
     let snapshot;
     let prefix = '';
     const isAgentCall = name !== 'brief_get_state' && args?.origin !== 'human';
+    const sessionId = (typeof args?.sessionId === 'string' && args.sessionId.trim()) ? args.sessionId.trim() : explicitSessionId;
+    const withSession = { ...args, sessionId };
+    const effectiveConsumer = consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID;
 
     switch (name) {
       case 'brief_open':
       case 'brief_get_state':
-        snapshot = store.getSnapshot();
+        snapshot = store.getSnapshot({ sessionId });
         break;
       case 'brief_record_delta':
-        snapshot = store.recordDelta(args);
+        snapshot = store.recordDelta(withSession);
         prefix = 'Recorded decision delta to Brief.';
         break;
       case 'brief_triage_commit':
-        snapshot = store.triageCommit(args);
+        snapshot = store.triageCommit(withSession);
         prefix = `Updated commit ${args.id} (${args.action}).`;
         break;
       case 'brief_export_md': {
-        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, { briefId: args.id || null }) : [];
         const exported = store.exportMarkdown(args.id || null, {
           save: args.save !== false,
           outputDir: args.outputDir || null,
           lang: args.lang || null,
+          sessionId,
         });
+        const snapForScope = store.getSnapshot({ sessionId });
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: args.id || snapForScope.brief?.id || null, sessionId }) : [];
         const humanBlock = formatEventSummary(humanEvents);
         const header = [humanBlock, exported.savedPath ? `Saved to: ${exported.savedPath}` : ''].filter(Boolean).join('\n\n');
         return {
@@ -527,40 +570,40 @@ function handleToolCall(name, args = {}) {
         };
       }
       case 'brief_upsert':
-        snapshot = store.upsertBrief(args);
+        snapshot = store.upsertBrief(withSession);
         prefix = 'Brief updated.';
         break;
       case 'brief_propose_diff':
-        snapshot = store.proposeDiff(args);
+        snapshot = store.proposeDiff(withSession);
         prefix = `Diff proposed for ${snapshot.brief.pendingDiff.label}. Waiting for Apply/Discard.`;
         break;
       case 'brief_apply_diff':
-        snapshot = store.applyDiff({ origin: args.origin || 'agent' });
+        snapshot = store.applyDiff({ origin: args.origin || 'agent', sessionId });
         prefix = `Applied diff (${snapshot.brief.lastAppliedDiff?.label || ''}).`;
         break;
       case 'brief_discard_diff':
-        snapshot = store.discardDiff({ origin: args.origin || 'agent' });
+        snapshot = store.discardDiff({ origin: args.origin || 'agent', sessionId });
         prefix = 'Discarded pending diff.';
         break;
       case 'brief_undo_diff':
-        snapshot = store.undoDiff();
+        snapshot = store.undoDiff({ sessionId });
         prefix = 'Undone last applied diff.';
         break;
       case 'brief_resolve_question':
-        snapshot = store.resolveQuestion(args.answer, { origin: args.origin || 'agent' });
+        snapshot = store.resolveQuestion(args.answer, { origin: args.origin || 'agent', sessionId });
         prefix = 'Open decision resolved. Brief is ready to attach.';
         break;
       case 'brief_attach':
-        snapshot = store.attachBrief({ origin: args.origin || 'agent' });
+        snapshot = store.attachBrief({ origin: args.origin || 'agent', sessionId });
         prefix = 'Brief attached to session.';
         break;
       case 'brief_detach':
-        snapshot = store.detachBrief({ origin: args.origin || 'agent' });
+        snapshot = store.detachBrief({ origin: args.origin || 'agent', sessionId });
         prefix = 'Brief detached (suspended) from session. All contents preserved.';
         break;
       case 'brief_list': {
-        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
-        snapshot = store.getSnapshot();
+        snapshot = store.getSnapshot({ sessionId });
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
         const humanBlock = formatEventSummary(humanEvents);
         const listLines = (snapshot.briefs || []).map(
           (b) => `- [${b.id}] ${b.title} (${b.status}${b.isActive ? ', active' : ''}): ${b.summary || '(empty)'}`
@@ -572,16 +615,16 @@ function handleToolCall(name, args = {}) {
         };
       }
       case 'brief_create':
-        snapshot = store.createBrief(args);
+        snapshot = store.createBrief(withSession);
         prefix = `Created new draft Brief "${snapshot.brief.title}". Previous Briefs preserved.`;
         break;
       case 'brief_select':
-        snapshot = store.selectBrief(args.id);
+        snapshot = store.selectBrief(args.id, { sessionId });
         prefix = `Switched active Brief to "${snapshot.brief.title}".`;
         break;
       case 'stop_doing_list': {
-        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
-        snapshot = store.getSnapshot();
+        snapshot = store.getSnapshot({ sessionId });
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
         const prefixText = `Loaded ${snapshot.stopDoing.length} rules (${snapshot.activeGuardrails.length} active).`;
         return {
           content: [{ type: 'text', text: summarizeText(snapshot, prefixText, { includeAllRules: true, humanEvents }) }],
@@ -589,15 +632,17 @@ function handleToolCall(name, args = {}) {
         };
       }
       case 'stop_doing_add':
-        snapshot = store.addStopDoing(args);
+        store.addStopDoing(args);
+        snapshot = store.getSnapshot({ sessionId });
         prefix = `Saved Stop Doing rule: "${args.title}".`;
         break;
       case 'stop_doing_update':
-        snapshot = store.updateStopDoing(args);
+        store.updateStopDoing(args);
+        snapshot = store.getSnapshot({ sessionId });
         prefix = `Stop Doing rule updated (${args.action}).`;
         break;
       case 'guardrail_override':
-        snapshot = store.overrideGuardrail(args);
+        snapshot = store.overrideGuardrail(withSession);
         prefix = args.restore ? 'Guardrail restored.' : `Guardrail overridden with reason: "${args.reason}".`;
         break;
       default:
@@ -607,8 +652,8 @@ function handleToolCall(name, args = {}) {
         };
     }
 
-    const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
-    if (humanEvents.length) snapshot = store.getSnapshot();
+    const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
+    if (humanEvents.length) snapshot = store.getSnapshot({ sessionId });
     return {
       content: [{ type: 'text', text: summarizeText(snapshot, prefix, { humanEvents }) }],
       structuredContent: snapshot,

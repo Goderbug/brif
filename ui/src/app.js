@@ -257,8 +257,8 @@ let busy = false;
 let caps = {};
 
 function stateFingerprint(snap) {
-  if (!snap?.brief) return '';
-  return JSON.stringify({ b: snap.brief, s: snap.stopDoing, l: snap.briefs });
+  if (!snap || !('brief' in snap)) return '';
+  return JSON.stringify({ b: snap.brief, u: Boolean(snap.unbound), s: snap.stopDoing, l: snap.briefs });
 }
 
 function flashSyncHint(text) {
@@ -309,7 +309,7 @@ function setSnapshotFromResult(result) {
     render();
     return false;
   }
-  if (result?.structuredContent?.brief) {
+  if (result?.structuredContent && ('brief' in result.structuredContent)) {
     snapshot = result.structuredContent;
     lastFingerprint = stateFingerprint(snapshot);
     errorText = '';
@@ -465,7 +465,8 @@ function jumpToNextPending() {
 }
 
 function renderBriefView() {
-  const { brief, activeGuardrails } = snapshot;
+  const { activeGuardrails } = snapshot;
+  const brief = snapshot.brief || { title: t('defaultTitle'), status: 'draft', commits: [], overrides: {} };
   const stream = buildStream(brief, activeGuardrails);
   const pendingNodes = stream.filter((i) => i.type === 'assumed' || i.type === 'openQuestion');
   const pendingCount = pendingNodes.length;
@@ -997,7 +998,7 @@ async function pollLatestState() {
   try {
     const res = await app.callServerTool({ name: 'brief_get_state', arguments: {} });
     const next = res?.structuredContent;
-    if (next?.brief) {
+    if (next && 'brief' in next) {
       const fp = stateFingerprint(next);
       if (fp && fp !== lastFingerprint) {
         const hadPrev = Boolean(lastFingerprint);
