@@ -1,6 +1,6 @@
 {
   "name": "brif-dsh",
-  "version": "0.2.4",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "brif for DeepSeek Harness: the MCP decision log plus a native right-sidebar pane.",
@@ -36,6 +36,14 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.3"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
     }
   }
 }

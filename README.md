@@ -48,8 +48,8 @@ Then enable **brif** in Antigravity's **Plugins Manager** and type `/brief` in a
 ### DeepSeek Harness
 
 DSH gets a native right-sidebar pane on top of the MCP tools, installed as one
-plugin bundle. See [`dsh/`](./dsh/README.md) and the
-[`dsh-v0.2.0` release](https://github.com/Goderbug/brif/releases).
+plugin bundle. See [`dsh/`](./dsh/README.md) and download `brif-dsh-*.tgz` from the
+[latest release](https://github.com/Goderbug/brif/releases/latest).
 
 ### Cursor / Claude Code / Windsurf / DSH / CLI Hosts
 

@@ -7,7 +7,7 @@
         command: npx
         args:
           - '-y'
-          - 'brif-mcp@0.2.0'
+          - 'brif-mcp@0.4.0'
         startupTimeoutMs: 60000
         failOnStartupError: true
 

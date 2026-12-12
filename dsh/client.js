@@ -7,8 +7,8 @@ window.__ModuleLoader__.load({
     const NS = 'brif-pane';
     const TAB_ID = 'brif-pane';
     const TAB_KIND = 'brif';
-    const STATE_PATH = '/api/brif-pane/0.2.4/state';
-    const ACTION_PATH = '/api/brif-pane/0.2.4/action';
+    const STATE_PATH = '/api/brif-pane/0.3.6/state';
+    const ACTION_PATH = '/api/brif-pane/0.3.6/action';
     const POLL_MS = 2000;
     const LANG_KEY = 'brif-pane.lang';
 
@@ -70,6 +70,10 @@ window.__ModuleLoader__.load({
       'menu.rename': '修改名称',
       'menu.select': '切换 brif',
       'menu.newTitle': '新 brif',
+      'sess.title': '这个对话还没有 brif',
+      'sess.hint': '为它新建一份，或打开已有的接着用。',
+      'sess.create': '为这个对话新建',
+      'sess.open': '打开已有',
       'rules.empty': '规则库还是空的',
       'rules.addTitle': '新规则内容',
       'rules.addWhen': '适用场景（可选）',
@@ -126,6 +130,10 @@ window.__ModuleLoader__.load({
       'override': 'Override',
       'empty': 'No entries yet',
       'menu.new': 'New brief',
+      'sess.title': 'No brief for this conversation',
+      'sess.hint': 'Create one for this chat, or open an existing brief.',
+      'sess.create': 'Create for this chat',
+      'sess.open': 'Open existing',
       'menu.rename': 'Rename',
       'menu.select': 'Switch brief',
       'menu.newTitle': 'New brief',
@@ -138,6 +146,12 @@ window.__ModuleLoader__.load({
     // Ported from brif's ui/src/styles.css. Geometry and state tints follow brif;
     // color roles resolve through DSH theme aliases so the pane follows the host theme.
     const CSS = `
+.bp-empty{gap:10px}
+.bp-empty-hint{font-size:12px;line-height:1.5;max-width:260px;opacity:.75}
+.bp-empty-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.bp-btn{border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.35));background:transparent;color:var(--dsw-alias-label-primary,inherit);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+.bp-btn-primary{border-color:var(--dsw-alias-link,#3b82f6);color:var(--dsw-alias-link,#3b82f6)}
+.bp-btn:disabled{opacity:.5;cursor:default}
 .bp-root{--bp-pos:var(--dsw-alias-state-success-primary,#157A4B);--bp-ask:var(--dsw-alias-state-warn-primary,#A16207);--bp-kill:var(--dsw-alias-state-error-primary,#B42318);--bp-warn:color-mix(in oklab,#C2410C 72%,var(--dsw-alias-label-primary,#111318));--bp-blue:var(--dsw-alias-link,#1D4ED8);display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base,transparent);color:var(--dsw-alias-label-primary,inherit);font-family:inherit;-webkit-font-smoothing:antialiased}
 .bp-head{position:relative;flex-shrink:0;padding:10px 16px 8px;border-bottom:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.14))}
 .bp-title-row{display:flex;align-items:center;gap:6px;min-height:26px}
@@ -186,6 +200,10 @@ window.__ModuleLoader__.load({
 .bp-marker.guardrail{color:var(--bp-warn);border-color:color-mix(in srgb,var(--bp-warn) 34%,transparent);background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-base,transparent))}
 .bp-marker.diff{color:var(--bp-blue);border-color:color-mix(in srgb,var(--bp-blue) 30%,transparent);background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-base,transparent))}
 .bp-body{min-width:0}
+.bp-turn{padding:14px 0 2px;border-top:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.24));margin-top:6px}
+.bp-turn-text{font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));display:flex;gap:4px;align-items:baseline}
+.bp-turn-mark{color:var(--bp-blue);font-size:11px}
+.bp-turn-reason{margin-top:3px;padding-left:16px;font-size:10.5px;line-height:1.4;color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.7))}
 .bp-text{margin:0;font-size:12.5px;line-height:1.5;word-break:break-word;color:var(--dsw-alias-label-primary,inherit)}
 .bp-text.muted{color:var(--dsw-alias-label-secondary,rgba(128,128,128,.95));text-decoration:line-through;text-decoration-color:var(--dsw-alias-label-tertiary,rgba(128,128,128,.6))}
 .bp-shift{display:flex;align-items:flex-start;gap:5px;margin-top:4px;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-primary,inherit)}
@@ -321,6 +339,7 @@ window.__ModuleLoader__.load({
       const [deleteConfirmId, setDeleteConfirmId] = React.useState(null);
       const [ruleWhen, setRuleWhen] = React.useState('');
 
+      const sessionId = props && props.sessionId ? String(props.sessionId) : '';
       const dict = lang === 'zh' ? zh : en;
       const tr = (key, fallback) => dict[key] ?? fallback ?? en[key] ?? key;
 
@@ -332,11 +351,14 @@ window.__ModuleLoader__.load({
         }
       }, [lang]);
 
+      const disabled0 = busy !== null;
+
       const read = React.useCallback(async () => {
-        const res = await fetch(STATE_PATH, { headers: { accept: 'application/json' } });
+        const url = sessionId ? `${STATE_PATH}?sessionId=${encodeURIComponent(sessionId)}` : STATE_PATH;
+        const res = await fetch(url, { headers: { accept: 'application/json' } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
-      }, []);
+      }, [sessionId]);
 
       React.useEffect(() => {
         let alive = true;
@@ -366,7 +388,7 @@ window.__ModuleLoader__.load({
           const res = await fetch(ACTION_PATH, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(payload),
+            body: JSON.stringify({ ...payload, sessionId }),
           });
           const json = await res.json();
           if (!res.ok || !json.ok) throw new Error(json.error ?? `request failed (HTTP ${res.status})`);
@@ -446,6 +468,43 @@ window.__ModuleLoader__.load({
       }
 
       const brief = state.brief;
+      if (!brief) {
+        // Unbound conversation: never show another chat's ledger, offer an explicit choice.
+        return h(
+          'div',
+          { className: 'bp-root' },
+          h(
+            'div',
+            { className: 'bp-center bp-empty' },
+            h('b', null, tr('sess.title')),
+            h('div', { className: 'bp-empty-hint' }, tr('sess.hint')),
+            h(
+              'div',
+              { className: 'bp-empty-actions' },
+              h(
+                'button',
+                {
+                  className: 'bp-btn bp-btn-primary',
+                  disabled: disabled0,
+                  onClick: () => act({ action: 'create_brief', title: tr('menu.newTitle') }, 'create'),
+                },
+                tr('sess.create'),
+              ),
+              state.suggestedBrief
+                ? h(
+                    'button',
+                    {
+                      className: 'bp-btn',
+                      disabled: disabled0,
+                      onClick: () => act({ action: 'select_brief', id: state.suggestedBrief.id }, 'open'),
+                    },
+                    `${tr('sess.open')}：${state.suggestedBrief.title}`,
+                  )
+                : null,
+            ),
+          ),
+        );
+      }
       const allCommits = brief.commits || [];
       const commits = allCommits.filter((c) => filter === 'all' || c.type !== 'killed');
       const assumed = allCommits.filter((c) => c.type === 'assumed' && !c.supersededBy);
@@ -549,6 +608,17 @@ window.__ModuleLoader__.load({
       }
 
       commits.forEach((c, i) => {
+        if (c.type === 'turn') {
+          nodes.push(
+            h(
+              'div',
+              { className: 'bp-turn', key: c.id || i },
+              h('div', { className: 'bp-turn-text' }, h('span', { className: 'bp-turn-mark' }, '⟳ '), c.text),
+              c.reason ? h('div', { className: 'bp-turn-reason' }, c.reason) : null,
+            ),
+          );
+          return;
+        }
         if (c.type === 'established') {
           nodes.push(
             h(
