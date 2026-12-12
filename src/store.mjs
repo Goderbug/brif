@@ -9,8 +9,94 @@ function formatLocalTime(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const VALID_COMMIT_TYPES = new Set(['established', 'assumed', 'killed']);
+const VALID_COMMIT_TYPES = new Set(['established', 'assumed', 'killed', 'turn']);
 const VALID_PROVENANCE = new Set(['assumed', 'you_said', 'edited']);
+const STATE_VERSION = 4;
+const CAS_ATTEMPTS = 3;
+const MAX_EVENTS = 50;
+const MAX_EVENT_TEXT = 160;
+const MAX_SUMMARY_CHARS = 400;
+
+/**
+ * Which human actions produce a model-facing receipt, and under what condition.
+ * Lives in the core so every host shares one policy and one format.
+ */
+export const NOTIFY_POLICY = {
+  confirm: { notify: true, verb: '确认了' },
+  kill: { notify: true, verb: '排除了' },
+  restore_assumed: { notify: true, verb: '恢复为假设' },
+  delete: { notify: true, verb: '删除了' },
+  apply_diff: { notify: true, verb: '采纳了建议修改' },
+  discard_diff: { notify: true, verb: '忽略了建议修改' },
+  resolve_question: { notify: true, verb: '解决了待决策问题' },
+  override_rule: { notify: true, verb: '给规则记了例外' },
+  restore_override: { notify: true, verb: '撤销了规则例外' },
+  restore_rule: { notify: true, verb: '撤销了规则例外' },
+  attach: { notify: true, verb: '应用了 Brief', force: true },
+  detach: { notify: true, verb: '停止了应用', force: true },
+  rename: { notify: false },
+  create_brief: { notify: false },
+  select_brief: { notify: false },
+  add_rule: { notify: false },
+  retire_rule: { notify: false },
+  delete_rule: { notify: false },
+};
+
+const clipText = (value, max) => {
+  const s = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return s.length <= max ? s : `${s.slice(0, max)}…`;
+};
+
+/** One merged receipt for any number of human events; same text on every host. */
+export function formatEventSummary(events = []) {
+  const rows = (Array.isArray(events) ? events : []).filter(
+    (ev) => ev && ev.action && NOTIFY_POLICY[ev.action] && NOTIFY_POLICY[ev.action].notify !== false,
+  );
+  if (rows.length === 0) return '';
+  const scopeOf = (ev) => (ev.foreign && ev.briefTitle ? `《${ev.briefTitle}》` : '');
+  if (rows.length === 1) {
+    const ev = rows[0];
+    const reason = ev.reason ? `（${clipText(ev.reason, 40)}）` : '';
+    return `[brif] 用户${NOTIFY_POLICY[ev.action].verb}：${scopeOf(ev)}${clipText(ev.text, MAX_EVENT_TEXT)}${reason}`;
+  }
+  const groups = new Map();
+  for (const ev of rows) {
+    const verb = NOTIFY_POLICY[ev.action] ? NOTIFY_POLICY[ev.action].verb : String(ev.action);
+    if (!groups.has(verb)) groups.set(verb, []);
+    groups.get(verb).push(`${scopeOf(ev)}${clipText(ev.text, 60)}`);
+  }
+  const parts = [...groups.entries()].map(([verb, texts]) => `${verb} ${texts.length} 条（${texts.join('；')}）`);
+  let out = `[brif] 用户更新了决策：${parts.join('，')}`;
+  if (out.length > MAX_SUMMARY_CHARS) out = `${out.slice(0, MAX_SUMMARY_CHARS)}…`;
+  return out;
+}
+
+/** Upgrade a v1/v2/v3 state to v4: top-level revision + events[], legacy per-brief queue flattened. */
+function upgradeToV4(input) {
+  const state = input && typeof input === 'object' ? input : defaultState();
+  state.version = STATE_VERSION;
+  if (!Array.isArray(state.events)) state.events = [];
+  if (!Number.isInteger(state.revision) || state.revision < 0) state.revision = 0;
+  for (const brief of state.briefs || []) {
+    const legacy = brief && Array.isArray(brief.pendingHumanEvents) ? brief.pendingHumanEvents : [];
+    for (const ev of legacy) {
+      if (!ev || ev.notify === false) continue;
+      state.revision += 1;
+      state.events.push({
+        seq: state.revision,
+        at: ev.at || new Date().toISOString(),
+        briefId: brief.id,
+        action: ev.action,
+        text: String(ev.text || '').slice(0, 200),
+        reason: String(ev.reason || '').slice(0, 120),
+        notify: true,
+      });
+    }
+    if (brief) delete brief.pendingHumanEvents;
+  }
+  if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
+  return state;
+}
 
 export const DEFAULT_TITLE = 'New Brief';
 const DEFAULT_TITLES = new Set(['New Brief', '新 Brief']);
@@ -26,8 +112,14 @@ function makeCommitId() {
   return `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function normalizeCommit(raw = {}) {
-  const type = VALID_COMMIT_TYPES.has(raw.type) ? raw.type : 'established';
+function normalizeCommit(raw = {}, { strict = false } = {}) {
+  const rawType = raw.type === undefined ? 'established' : String(raw.type);
+  if (!VALID_COMMIT_TYPES.has(rawType)) {
+    if (strict) {
+      throw new Error(`Unknown commit type "${rawType}". Use established, assumed, killed, or turn.`);
+    }
+  }
+  const type = VALID_COMMIT_TYPES.has(rawType) ? rawType : 'established';
   const text = String(raw.text || '').trim();
   if (!text) return null;
   return {
@@ -39,6 +131,44 @@ function normalizeCommit(raw = {}) {
     supersededBy: raw.supersededBy ? String(raw.supersededBy) : null,
     createdAt: raw.createdAt || new Date().toISOString(),
   };
+}
+
+/**
+ * Stage one model-facing receipt into the state being mutated.
+ * Pure with respect to storage: the caller commits state exactly once via transact().
+ */
+function recordHumanEvent(state, brief, { action, text = '', reason = '', forceNotify = false }) {
+  const policy = NOTIFY_POLICY[action];
+  if (!policy || policy.notify === false) return null;
+  if (!forceNotify && !policy.force && brief.status !== 'attached') return null;
+  state.revision += 1;
+  const event = {
+    seq: state.revision,
+    at: new Date().toISOString(),
+    briefId: brief.id,
+    action,
+    text: String(text || '').trim().slice(0, 200),
+    reason: String(reason || '').trim().slice(0, 120),
+    notify: true,
+  };
+  state.events.push(event);
+  if (state.events.length > MAX_EVENTS) state.events = state.events.slice(-MAX_EVENTS);
+  return event;
+}
+
+function activeBriefOf(state) {
+  return state.briefs.find((b) => b.id === state.activeBriefId) || state.briefs[0];
+}
+
+/** Place a mutated brief into state, bumping its own revision and timestamp exactly once. */
+function putBrief(state, brief) {
+  brief.revision = (Number.isInteger(brief.revision) && brief.revision >= 0 ? brief.revision : 0) + 1;
+  brief.updatedAt = new Date().toISOString();
+  const idx = state.briefs.findIndex((b) => b.id === brief.id);
+  if (idx >= 0) state.briefs[idx] = brief;
+  else state.briefs.unshift(brief);
+  state.activeBriefId = brief.id;
+  return brief;
 }
 
 function blankBrief(input = {}) {
@@ -53,6 +183,7 @@ function blankBrief(input = {}) {
     attachedAt: null,
     pendingDiff: null,
     lastAppliedDiff: null,
+    revision: 0,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -127,7 +258,9 @@ function migrateBrief(b) {
 function defaultState() {
   const b = blankBrief({ title: DEFAULT_TITLE });
   return {
-    version: 3,
+    version: STATE_VERSION,
+    revision: 0,
+    events: [],
     activeBriefId: b.id,
     briefs: [b],
   };
@@ -157,23 +290,31 @@ export class BriefStore {
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.briefPath = path.join(this.dataDir, 'brief-state.json');
     this.stopPath = path.join(this.dataDir, 'stop-doing.json');
+    this.consumersPath = path.join(this.dataDir, 'consumers.json');
   }
 
   getState() {
     const raw = readJsonOr(this.briefPath, defaultState);
-    if (raw && raw.version === 3 && Array.isArray(raw.briefs) && raw.briefs.length) {
+    if (raw && (raw.version === 3 || raw.version === STATE_VERSION) && Array.isArray(raw.briefs) && raw.briefs.length) {
       if (!raw.briefs.some((b) => b.id === raw.activeBriefId)) {
         raw.activeBriefId = raw.briefs[0].id;
       }
-      return raw;
+      for (const b of raw.briefs) {
+        if (!Number.isInteger(b.revision) || b.revision < 0) b.revision = 0;
+      }
+      const wasVersion = raw.version;
+      const upgraded = upgradeToV4(raw);
+      // Persist the v3 → v4 upgrade exactly once; a v4 file stays read-only on getState().
+      if (wasVersion !== STATE_VERSION) atomicWriteJson(this.briefPath, upgraded);
+      return upgraded;
     }
     // Seamless migration from v2 (multi-brief 5-field) or v1 (single brief)
     if (raw && Array.isArray(raw.briefs) && raw.briefs.length) {
-      const migrated = {
-        version: 3,
+      const migrated = upgradeToV4({
+        version: STATE_VERSION,
         activeBriefId: raw.activeBriefId || raw.briefs[0].id,
         briefs: raw.briefs.map(migrateBrief),
-      };
+      });
       if (!migrated.briefs.some((b) => b.id === migrated.activeBriefId)) {
         migrated.activeBriefId = migrated.briefs[0].id;
       }
@@ -182,7 +323,7 @@ export class BriefStore {
     }
     if (raw && typeof raw === 'object' && raw.id) {
       const m = migrateBrief(raw);
-      const migrated = { version: 3, activeBriefId: m.id, briefs: [m] };
+      const migrated = upgradeToV4({ version: STATE_VERSION, activeBriefId: m.id, briefs: [m] });
       atomicWriteJson(this.briefPath, migrated);
       return migrated;
     }
@@ -192,7 +333,9 @@ export class BriefStore {
   }
 
   saveState(state) {
-    state.version = 3;
+    state.version = STATE_VERSION;
+    if (!Array.isArray(state.events)) state.events = [];
+    if (!Number.isInteger(state.revision) || state.revision < 0) state.revision = 0;
     atomicWriteJson(this.briefPath, state);
     return state;
   }
@@ -203,14 +346,42 @@ export class BriefStore {
   }
 
   saveBrief(brief) {
-    const state = this.getState();
-    brief.updatedAt = new Date().toISOString();
-    const idx = state.briefs.findIndex((b) => b.id === brief.id);
-    if (idx >= 0) state.briefs[idx] = brief;
-    else state.briefs.unshift(brief);
-    state.activeBriefId = brief.id;
-    this.saveState(state);
+    this.transact((state) => {
+      putBrief(state, brief);
+    });
     return brief;
+  }
+
+  /** Cheap optimistic-concurrency stamp for the state file (covers writes that do not touch the clock). */
+  fileStamp() {
+    try {
+      const st = fs.statSync(this.briefPath);
+      return `${st.mtimeMs}:${st.size}`;
+    } catch {
+      return 'missing';
+    }
+  }
+
+  /**
+   * Run one mutation closure against a fresh state and commit it in a single write.
+   * If the file changed underneath us the whole closure is re-run on a re-read state,
+   * never on the stale in-memory object.
+   */
+  transact(mutate) {
+    for (let attempt = 1; attempt <= CAS_ATTEMPTS; attempt += 1) {
+      const state = this.getState();
+      const stamp = this.fileStamp();
+      const result = mutate(state);
+      if (this.fileStamp() !== stamp) {
+        if (attempt === CAS_ATTEMPTS) {
+          throw new Error(`Concurrent modification detected after ${CAS_ATTEMPTS} attempts; nothing was written.`);
+        }
+        continue;
+      }
+      this.saveState(state);
+      return result;
+    }
+    return undefined;
   }
 
   listBriefs() {
@@ -257,11 +428,85 @@ export class BriefStore {
     return this.getSnapshot();
   }
 
-  detachBrief() {
-    const brief = this.getBrief();
-    brief.status = 'draft';
-    this.saveBrief(brief);
+  detachBrief({ origin = 'agent' } = {}) {
+    this.transact((state) => {
+      const brief = activeBriefOf(state);
+      brief.status = 'draft';
+      if (origin === 'human') {
+        recordHumanEvent(state, brief, { action: 'detach', text: brief.title, forceNotify: true });
+      }
+      putBrief(state, brief);
+    });
     return this.getSnapshot();
+  }
+
+  /**
+   * Append one model-facing receipt and bump the shared event clock.
+   * The notify decision (attached gate, forced events) lives here, not in a host.
+   */
+  appendEvent(briefId, { action, text = '', reason = '', forceNotify = false }) {
+    return this.transact((state) => {
+      const brief = (state.briefs || []).find((b) => b.id === briefId);
+      if (!brief) return null;
+      return recordHumanEvent(state, brief, { action, text, reason, forceNotify });
+    });
+  }
+
+  getConsumers() {
+    const raw = readJsonOr(this.consumersPath, () => ({ version: 1, consumers: {} }));
+    if (!raw || typeof raw !== 'object') return { version: 1, consumers: {} };
+    if (!raw.consumers || typeof raw.consumers !== 'object') raw.consumers = {};
+    return raw;
+  }
+
+  saveConsumers(doc) {
+    atomicWriteJson(this.consumersPath, doc);
+    return doc;
+  }
+
+  /** Register a consumer once; a new one starts at the current revision so history is not replayed. */
+  registerConsumer(consumerId, { label = '' } = {}) {
+    if (!consumerId) return null;
+    const doc = this.getConsumers();
+    if (doc.consumers[consumerId]) return doc.consumers[consumerId];
+    const state = this.getState();
+    const entry = {
+      label: label || consumerId,
+      lastSeq: Number.isInteger(state.revision) ? state.revision : 0,
+      createdAt: new Date().toISOString(),
+    };
+    doc.consumers[consumerId] = entry;
+    this.saveConsumers(doc);
+    return entry;
+  }
+
+  /**
+   * Read the receipts this consumer has not seen and advance only its own cursor.
+   * Other consumers keep their positions; nothing is cleared.
+   */
+  consumeEvents(consumerId, { briefId = null } = {}) {
+    if (!consumerId) return [];
+    const state = this.getState();
+    const doc = this.getConsumers();
+    const entry = doc.consumers[consumerId];
+    if (!entry) {
+      this.registerConsumer(consumerId, {});
+      return [];
+    }
+    const from = Number.isInteger(entry.lastSeq) ? entry.lastSeq : state.revision;
+    const currentId = briefId || state.activeBriefId;
+    const titles = new Map((state.briefs || []).map((b) => [b.id, b.title]));
+    // 跨 brief 的事件也要投递，否则切 Brief 会漏；用标题标注来源，避免歧义。
+    const events = (state.events || [])
+      .filter((ev) => ev && Number.isInteger(ev.seq) && ev.seq > from)
+      .map((ev) => ({
+        ...ev,
+        foreign: Boolean(ev.briefId && currentId && ev.briefId !== currentId),
+        briefTitle: titles.get(ev.briefId) || '',
+      }));
+    doc.consumers[consumerId].lastSeq = Number.isInteger(state.revision) ? state.revision : from;
+    this.saveConsumers(doc);
+    return events;
   }
 
   getStopDoing() {
@@ -288,11 +533,15 @@ export class BriefStore {
       activeGuardrails,
       summary: {
         status: brief.status,
+        revision: brief.revision || 0,
+        eventSeq: Number.isInteger(state.revision) ? state.revision : 0,
+        eventsCount: Array.isArray(state.events) ? state.events.length : 0,
         hasOpenQuestion: brief.openQuestion?.status === 'open',
         hasPendingDiff: Boolean(brief.pendingDiff),
         establishedCount: commits.filter((c) => c.type === 'established').length,
         assumedCount: commits.filter((c) => c.type === 'assumed' && !c.supersededBy).length,
         killedCount: commits.filter((c) => c.type === 'killed').length,
+        turnCount: commits.filter((c) => c.type === 'turn').length,
         activeGuardrailCount: activeGuardrails.length,
         overriddenGuardrailCount: Object.keys(brief.overrides || {}).length,
         totalBriefs: state.briefs.length,
@@ -301,13 +550,11 @@ export class BriefStore {
   }
 
   /**
-   * Primary v3 write API: append one or more semantic commits (established / assumed / killed).
+   * Primary v3 write API: append one or more semantic commits (established / assumed / killed / turn).
    */
   recordDelta(input = {}) {
-    const brief = this.getBrief();
-    if (typeof input.title === 'string' && input.title.trim()) {
-      brief.title = input.title.trim();
-    }
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     const batch = Array.isArray(input.items) && input.items.length
       ? input.items
       : (input.text ? [input] : []);
@@ -316,28 +563,42 @@ export class BriefStore {
       throw new Error('Provide either { type, text } or a non-empty items[] array.');
     }
 
-    brief.commits = brief.commits || [];
+    // Validate and normalize the full batch before mutating brief state (atomic batch)
+    const normalized = [];
     for (const raw of batch) {
-      const nc = normalizeCommit(raw);
-      if (!nc) continue;
-      if (raw.supersedeId) {
-        const prev = brief.commits.find((c) => c.id === raw.supersedeId);
+      const nc = normalizeCommit(raw, { strict: true });
+      if (nc) normalized.push({ nc, supersedeId: raw.supersedeId || null });
+    }
+
+    if (typeof input.title === 'string' && input.title.trim()) {
+      brief.title = input.title.trim();
+    }
+    brief.commits = brief.commits || [];
+    for (const { nc, supersedeId } of normalized) {
+      if (supersedeId) {
+        const prev = brief.commits.find((c) => c.id === supersedeId);
         if (prev) prev.supersededBy = nc.id;
       }
       brief.commits.push(nc);
     }
 
-    this.saveBrief(brief);
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
   /**
-   * Inline triage on an existing commit: confirm (assumed -> established), kill, or restore.
+   * Inline triage on an existing commit: confirm (assumed -> established), kill, restore, or delete.
    */
-  triageCommit({ id, action, reason = '', shift = '' }) {
-    const brief = this.getBrief();
+  triageCommit({ id, action, reason = '', shift = '', origin = 'agent' }) {
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     const target = (brief.commits || []).find((c) => c.id === id);
     if (!target) throw new Error(`Commit "${id}" not found.`);
+
+    if (target.type === 'turn' && action !== 'delete') {
+      throw new Error('Cannot change status of a turn divider. Use action="delete" to remove it.');
+    }
 
     if (action === 'confirm') {
       target.type = 'established';
@@ -356,7 +617,12 @@ export class BriefStore {
       throw new Error(`Unsupported triage action "${action}". Use confirm, kill, restore_assumed, or delete.`);
     }
 
-    this.saveBrief(brief);
+    if (origin === 'human') {
+      recordHumanEvent(state, brief, { action, text: target.text, reason: target.reason || reason });
+    }
+
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
@@ -364,14 +630,15 @@ export class BriefStore {
    * Flexible upsert: updates title/openQuestion/commits, and remains compatible with legacy fields.
    */
   upsertBrief(input = {}) {
-    const cur = this.getBrief();
+    this.transact((state) => {
+    const cur = activeBriefOf(state);
     const base = input.reset ? blankBrief(input) : { ...cur, commits: [...(cur.commits || [])] };
 
     if (typeof input.title === 'string' && input.title.trim()) base.title = input.title.trim();
     if (typeof input.from === 'string' && input.from.trim()) base.from = input.from.trim();
 
     if (Array.isArray(input.commits)) {
-      base.commits = input.commits.map(normalizeCommit).filter(Boolean);
+      base.commits = input.commits.map((c) => normalizeCommit(c, { strict: true })).filter(Boolean);
     } else {
       if (typeof input.making === 'string' && !isPlaceholder(input.making)) {
         const text = input.making.trim();
@@ -425,17 +692,20 @@ export class BriefStore {
         options,
         answer,
         status: answer ? 'resolved' : 'open',
+        createdAt: base.openQuestion?.createdAt || new Date().toISOString(),
       };
     }
 
-    this.saveBrief(base);
+    putBrief(state, base);
+    });
     return this.getSnapshot();
   }
 
-  resolveQuestion(answer) {
+  resolveQuestion(answer, { origin = 'agent' } = {}) {
     const val = String(answer || '').trim();
     if (!val) throw new Error('Answer cannot be empty.');
-    const brief = this.getBrief();
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     if (!brief.openQuestion || brief.openQuestion.status !== 'open') {
       throw new Error('No open decision to resolve. Use brief_record_delta to record a new decision instead.');
     }
@@ -447,14 +717,19 @@ export class BriefStore {
       type: 'established',
       text: `${qText} → ${val}`,
     }));
-    this.saveBrief(brief);
+    if (origin === 'human') {
+      recordHumanEvent(state, brief, { action: 'resolve_question', text: `${qText} → ${val}` });
+    }
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
   proposeDiff({ commitId, target, assumptionId, newValue, reason }) {
+    this.transact((state) => {
     const next = String(newValue || '').trim();
     if (!next) throw new Error('newValue is required.');
-    const brief = this.getBrief();
+    const brief = activeBriefOf(state);
     if (brief.pendingDiff) {
       throw new Error('A diff is already pending. Apply or discard it before proposing another change.');
     }
@@ -483,18 +758,20 @@ export class BriefStore {
     brief.pendingDiff = {
       id: `diff-${Date.now()}`,
       commitId: commit.id,
-      label: commit.type === 'assumed' ? 'Assumed' : commit.type === 'killed' ? 'Dropped' : 'Confirmed',
+      label: commit.type === 'assumed' ? 'Assumed' : commit.type === 'killed' ? 'Dropped' : commit.type === 'turn' ? 'Phase' : 'Confirmed',
       oldValue: commit.text,
       newValue: next,
       reason: reason ? String(reason).trim() : '',
       createdAt: new Date().toISOString(),
     };
-    this.saveBrief(brief);
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
-  applyDiff() {
-    const brief = this.getBrief();
+  applyDiff({ origin = 'agent' } = {}) {
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     const diff = brief.pendingDiff;
     if (!diff) throw new Error('No pending diff to apply.');
 
@@ -507,20 +784,31 @@ export class BriefStore {
 
     brief.lastAppliedDiff = record;
     brief.pendingDiff = null;
-    this.saveBrief(brief);
+    if (origin === 'human') {
+      recordHumanEvent(state, brief, { action: 'apply_diff', text: `${diff.oldValue} → ${diff.newValue}` });
+    }
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
-  discardDiff() {
-    const brief = this.getBrief();
-    if (!brief.pendingDiff) throw new Error('No pending diff to discard.');
-    brief.pendingDiff = null;
-    this.saveBrief(brief);
+  discardDiff({ origin = 'agent' } = {}) {
+    this.transact((state) => {
+      const brief = activeBriefOf(state);
+      if (!brief.pendingDiff) throw new Error('No pending diff to discard.');
+      const discarded = brief.pendingDiff;
+      brief.pendingDiff = null;
+      if (origin === 'human') {
+        recordHumanEvent(state, brief, { action: 'discard_diff', text: discarded.newValue });
+      }
+      putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
   undoDiff() {
-    const brief = this.getBrief();
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     if (brief.pendingDiff) throw new Error('Apply or discard the pending diff first.');
     const diff = brief.lastAppliedDiff;
     if (!diff) throw new Error('No applied diff to undo.');
@@ -532,26 +820,30 @@ export class BriefStore {
     }
 
     brief.lastAppliedDiff = null;
-    this.saveBrief(brief);
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
-  attachBrief() {
-    const state = this.getState();
-    const brief = state.briefs.find((b) => b.id === state.activeBriefId) || state.briefs[0];
-    if (brief.pendingDiff) {
-      throw new Error('Cannot attach while a diff is pending. Apply or discard it first.');
-    }
-    if (brief.openQuestion && brief.openQuestion.status === 'open') {
-      throw new Error(`Cannot attach while blocking question is open: "${brief.openQuestion.text}"`);
-    }
-    state.briefs.forEach((b) => {
-      if (b.id !== brief.id && b.status === 'attached') b.status = 'draft';
+  attachBrief({ origin = 'agent' } = {}) {
+    this.transact((state) => {
+      const brief = activeBriefOf(state);
+      if (brief.pendingDiff) {
+        throw new Error('Cannot attach while a diff is pending. Apply or discard it first.');
+      }
+      if (brief.openQuestion && brief.openQuestion.status === 'open') {
+        throw new Error(`Cannot attach while blocking question is open: "${brief.openQuestion.text}"`);
+      }
+      state.briefs.forEach((b) => {
+        if (b.id !== brief.id && b.status === 'attached') b.status = 'draft';
+      });
+      brief.status = 'attached';
+      brief.attachedAt = brief.attachedAt || new Date().toISOString();
+      if (origin === 'human') {
+        recordHumanEvent(state, brief, { action: 'attach', text: brief.title, forceNotify: true });
+      }
+      putBrief(state, brief);
     });
-    brief.status = 'attached';
-    brief.attachedAt = brief.attachedAt || new Date().toISOString();
-    brief.updatedAt = new Date().toISOString();
-    this.saveState(state);
     return this.getSnapshot();
   }
 
@@ -585,16 +877,22 @@ export class BriefStore {
     return this.getSnapshot();
   }
 
-  overrideGuardrail({ id, reason, restore = false }) {
-    const brief = this.getBrief();
+  overrideGuardrail({ id, reason, restore = false, origin = 'agent' }) {
+    this.transact((state) => {
+    const brief = activeBriefOf(state);
     brief.overrides = brief.overrides || {};
+    let eventText = id;
+    let eventReason = '';
     if (restore) {
+      eventText = brief.overrides[id]?.title || id;
       delete brief.overrides[id];
     } else {
       const cleanReason = String(reason || '').trim();
       if (!cleanReason) throw new Error('An explicit reason is required to override a Stop Doing guardrail.');
       const rule = this.getStopDoing().find((x) => x.id === id);
       if (!rule) throw new Error(`Guardrail "${id}" not found in Stop Doing.`);
+      eventText = rule.title;
+      eventReason = cleanReason;
       brief.overrides[id] = {
         ruleId: id,
         title: rule.title,
@@ -602,7 +900,15 @@ export class BriefStore {
         overriddenAt: new Date().toISOString(),
       };
     }
-    this.saveBrief(brief);
+    if (origin === 'human') {
+      recordHumanEvent(state, brief, {
+        action: restore ? 'restore_rule' : 'override_rule',
+        text: eventText,
+        reason: eventReason,
+      });
+    }
+    putBrief(state, brief);
+    });
     return this.getSnapshot();
   }
 
@@ -622,6 +928,7 @@ export class BriefStore {
     const established = commits.filter((c) => c.type === 'established');
     const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
     const killed = commits.filter((c) => c.type === 'killed');
+    const turns = commits.filter((c) => c.type === 'turn');
 
     // Resolve language: explicit arg > content CJK heuristic
     let resolvedLang = lang === 'en' || lang === 'zh' ? lang : null;
@@ -641,10 +948,37 @@ export class BriefStore {
     );
     lines.push('');
 
-    if (established.length) {
-      lines.push(isEn ? '## Confirmed' : '## 已确认');
-      established.forEach((c) => lines.push(`- ${c.text}`));
-      lines.push('');
+    if (established.length || turns.length) {
+      if (turns.length === 0) {
+        lines.push(isEn ? '## Confirmed' : '## 已确认');
+        established.forEach((c) => lines.push(`- ${c.text}`));
+        lines.push('');
+      } else {
+        const groups = [];
+        let group = { turn: null, items: [] };
+        for (const c of commits) {
+          if (c.type === 'turn') {
+            if (group.turn || group.items.length) groups.push(group);
+            group = { turn: c, items: [] };
+            continue;
+          }
+          if (c.type === 'established') group.items.push(c);
+        }
+        if (group.turn || group.items.length) groups.push(group);
+        for (const g of groups) {
+          if (g.turn) {
+            lines.push(`## ⟳ ${g.turn.text}${g.turn.reason ? ` — ${g.turn.reason}` : ''}`);
+          } else {
+            lines.push(isEn ? '## Confirmed' : '## 已确认');
+          }
+          if (g.items.length) {
+            g.items.forEach((c) => lines.push(`- ${c.text}`));
+          } else if (g.turn) {
+            lines.push(isEn ? '- *(No confirmed decisions in this phase yet)*' : '- *（本阶段暂无已确认决策）*');
+          }
+          lines.push('');
+        }
+      }
     }
 
     if (assumed.length || brief.openQuestion?.status === 'open') {

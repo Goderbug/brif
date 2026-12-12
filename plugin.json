@@ -1,7 +1,7 @@
 {
   "name": "brief-card",
   "displayName": "brif",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Compound your clarity. An append-only decision log & auditable rules side pane for AI coding sessions (MCP App).",
   "logo": "assets/brif-icon-badge.svg",
   "author": {

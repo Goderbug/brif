@@ -191,12 +191,116 @@ async function main() {
 
     const switched = await c2.rpc('tools/call', { name: 'brief_select', arguments: { id: firstId } });
     assert.equal(switched.result.structuredContent.brief.id, firstId);
+
+    // 12. v0.3.0: Unknown commit type rejected atomically on write
+    const beforeLen = switched.result.structuredContent.brief.commits.length;
+    const badType = await c2.rpc('tools/call', {
+      name: 'brief_record_delta',
+      arguments: {
+        items: [
+          { type: 'established', text: '不应该被部分写入' },
+          { type: 'bogus_type', text: '非法类型' },
+        ],
+      },
+    });
+    assert.equal(badType.result.isError, true);
+    const afterBad = await c2.rpc('tools/call', { name: 'brief_open', arguments: {} });
+    assert.equal(afterBad.result.structuredContent.brief.commits.length, beforeLen);
+
+    // 13. v0.3.0: turn phase divider + triage protection + proposeDiff label + summarizeText + exportMarkdown
+    const turnBrief = await c2.rpc('tools/call', { name: 'brief_create', arguments: { title: 'Phase Turn Verification' } });
+    assert.equal(turnBrief.result.structuredContent.brief.revision, 0);
+
+    // Leading turn with ZERO established commits still renders cleanly with no ghost header and no Chinese text
+    const leadTurn = await c2.rpc('tools/call', {
+      name: 'brief_record_delta',
+      arguments: { type: 'turn', text: 'Phase 1: Architecture', reason: 'Start with core protocol' },
+    });
+    const turnId = leadTurn.result.structuredContent.brief.commits[0].id;
+    assert.equal(leadTurn.result.structuredContent.brief.revision, 1);
+    const leadText = leadTurn.result.content[0].text;
+    assert.ok(leadText.includes(`## ⟳ [${turnId}] Phase 1: Architecture — Start with core protocol`));
+    assert.ok(leadText.includes('No confirmed decisions in this phase yet'));
+    assert.ok(!leadText.includes('本阶段还没有确认条目'));
+    assert.ok(!leadText.includes('\n## Confirmed (0)'));
+
+    // triageCommit protects turn from confirm/kill/restore_assumed
+    const badConfirmTurn = await c2.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: turnId, action: 'confirm' } });
+    assert.equal(badConfirmTurn.result.isError, true);
+    const badKillTurn = await c2.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: turnId, action: 'kill' } });
+    assert.equal(badKillTurn.result.isError, true);
+
+    // proposeDiff labels turn as 'Phase'
+    const turnDiff = await c2.rpc('tools/call', { name: 'brief_propose_diff', arguments: { commitId: turnId, newValue: 'Phase 1: Core Architecture' } });
+    assert.equal(turnDiff.result.structuredContent.brief.pendingDiff.label, 'Phase');
+    await c2.rpc('tools/call', { name: 'brief_discard_diff', arguments: {} });
+
+    // Add confirmed items + second turn + exportMarkdown includes phases
+    const withItems = await c2.rpc('tools/call', {
+      name: 'brief_record_delta',
+      arguments: {
+        items: [
+          { type: 'established', text: 'Keep core storage host-agnostic' },
+          { type: 'turn', text: 'Phase 2: Multi-Host Sync', reason: 'Support CLI and GUI uniformly' },
+          { type: 'established', text: 'Drain human events on next agent tool call' },
+          { type: 'assumed', text: 'Debounce rapid clicks for 1.5s' },
+        ],
+      },
+    });
+    const assumedForSync = withItems.result.structuredContent.brief.commits.find((c) => c.type === 'assumed').id;
+    const turnMdRes = await c2.rpc('tools/call', { name: 'brief_export_md', arguments: { save: false, lang: 'en' } });
+    assert.ok(turnMdRes.result.structuredContent.markdown.includes('## ⟳ Phase 1: Architecture'));
+    assert.ok(turnMdRes.result.structuredContent.markdown.includes('## ⟳ Phase 2: Multi-Host Sync'));
+
+    // openQuestion gets createdAt timestamp
+    const withQ = await c2.rpc('tools/call', {
+      name: 'brief_upsert',
+      arguments: { openQuestion: { text: 'Ship CLI watch in v0.5?', options: ['Yes', 'Later'] } },
+    });
+    assert.ok(withQ.result.structuredContent.brief.openQuestion.createdAt);
+    await c2.rpc('tools/call', { name: 'brief_resolve_question', arguments: { answer: 'Yes' } });
+
+    // 14. v4: 事件内核 —— 草稿静默、attached 入环、轮询不消费、agent 调用合并回执一次
+    const draftClick = await c2.rpc('tools/call', {
+      name: 'brief_triage_commit',
+      arguments: { id: assumedForSync, action: 'confirm', origin: 'human' },
+    });
+    assert.equal(draftClick.result.structuredContent.summary.eventsCount, 0);
+
+    const humanAttach = await c2.rpc('tools/call', { name: 'brief_attach', arguments: { origin: 'human' } });
+    assert.equal(humanAttach.result.structuredContent.summary.eventsCount, 1);
+    const humanKill = await c2.rpc('tools/call', {
+      name: 'brief_triage_commit',
+      arguments: { id: assumedForSync, action: 'kill', reason: 'Changed mind in panel', origin: 'human' },
+    });
+    assert.equal(humanKill.result.structuredContent.summary.eventsCount, 2);
+
+    // 轮询工具不消费，也不推进游标
+    const polled = await c2.rpc('tools/call', { name: 'brief_get_state', arguments: {} });
+    assert.equal(polled.result.structuredContent.summary.eventsCount, 2);
+
+    // 下一次 agent 调用收到合并回执
+    const agentCall1 = await c2.rpc('tools/call', { name: 'brief_open', arguments: {} });
+    const firstText = agentCall1.result.content[0].text;
+    assert.ok(firstText.includes('[brif]'), firstText.slice(0, 160));
+    assert.ok(firstText.includes('应用了 Brief'), firstText.slice(0, 160));
+    assert.ok(firstText.includes('排除了'), firstText.slice(0, 160));
+    // v4：事件不删除，只推进该消费者的游标
+    assert.equal(agentCall1.result.structuredContent.summary.eventsCount, 2);
+
+    // 同一消费者不会再收到第二遍
+    const agentCall2 = await c2.rpc('tools/call', { name: 'brief_open', arguments: {} });
+    assert.ok(!agentCall2.result.content[0].text.includes('[brif]'));
+
+    // Deleting a turn is allowed
+    const delTurn = await c2.rpc('tools/call', { name: 'brief_triage_commit', arguments: { id: turnId, action: 'delete' } });
+    assert.ok(!delTurn.result.structuredContent.brief.commits.some((c) => c.id === turnId));
   } finally {
     await c2.close();
   }
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
-  console.log('ALL 11 BRIEF CARD V3 MCP SERVER TESTS PASSED!');
+  console.log('ALL 14 BRIEF CARD V0.3.0 MCP SERVER TESTS PASSED!');
 }
 
 main().catch((err) => {

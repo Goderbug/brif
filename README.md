@@ -19,7 +19,7 @@ Long AI coding conversations drift. Ten screens into a session, confirmed decisi
 
 **brif** is not another 5-field PRD form or a duplicate chatbox. It sits quietly beside your chat as a **minimal append-only decision stream**:
 
-1. **Keep confirmed decisions in view (`+`)** — Pin settled choices and dropped options (`×` with shift & reason) so neither you nor the model forgets what was decided.
+1. **Keep confirmed decisions & phase turns in view (`+` / `⟳`)** — Pin settled choices, natural direction turns (`⟳`), and dropped options (`×` with shift & reason) so neither you nor the model forgets what was decided.
 2. **Expose AI assumptions (`?`)** — Anything the AI infers is explicitly surfaced as **Assumed** with 1-click **Confirm** or **Drop** (and reversible Undo). Revisions use explicit **Suggested edit** (`old → new`) cards instead of silent overwrites.
 3. **Turn "Don't do X" into auditable Rules (`!`)** — Persist personal rules across sessions (`~/.brif/`). Breaking a rule requires an explicit, logged **Override** reason.
 
@@ -51,9 +51,27 @@ DSH gets a native right-sidebar pane on top of the MCP tools, installed as one
 plugin bundle. See [`dsh/`](./dsh/README.md) and the
 [`dsh-v0.2.0` release](https://github.com/Goderbug/brif/releases).
 
-### Cursor / Claude Code / Windsurf / Claude Desktop
+### Cursor / Claude Code / Windsurf / DSH / CLI Hosts
 
-Add `brif` to your MCP configuration:
+Install globally once (fastest startup, works offline):
+
+```bash
+npm i -g brif-mcp
+```
+
+Then add `brif` to your MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "brif": {
+      "command": "brif-mcp"
+    }
+  }
+}
+```
+
+Or run directly via `npx` without installing:
 
 ```json
 {
@@ -67,8 +85,9 @@ Add `brif` to your MCP configuration:
 ```
 
 - Hosts supporting **SEP-1865 MCP Apps** render the interactive side-pane UI automatically (Light & Dark, auto `EN / 中文`).
-- Text-only MCP hosts (CLI agents, DSH, Claude Code, etc.) receive a first-class structured Markdown view with item/rule IDs for direct follow-up operations.
-- Data is stored locally in `~/.brif/` (pass `--data_dir=/custom/path` to override).
+- Text-only MCP hosts (CLI agents, DSH, Claude Code, Codex, etc.) receive a first-class structured Markdown view with item/rule IDs, plus automatic per-consumer panel-update receipts when multiple hosts share `~/.brif/`.
+- The host-agnostic workflow skill is bundled at `skills/brief/SKILL.md`.
+- Data is stored locally in `~/.brif/` (pass `--data_dir=/custom/path` or `--consumer_id=my-host` to override).
 - If `npx` fails due to local npm cache permissions (`EPERM`), clone the repo and run directly with Node:
 
 ```json
@@ -91,7 +110,7 @@ Add `brif` to your MCP configuration:
 | `brief_open` | Open or refresh the `brif` side pane |
 | `brief_list` | List saved Brief summaries (for semantic continuation across sessions) |
 | `brief_create` / `brief_select` | Create a new draft Brief or switch between saved Briefs |
-| `brief_record_delta` | Append `established`, `assumed`, or `killed` (with `shift` & `reason`) entries |
+| `brief_record_delta` | Append `established`, `assumed`, `killed` (with `shift` & `reason`), or `turn` (phase shift) entries |
 | `brief_triage_commit` | Inline `confirm`, `kill`, or `restore_assumed` on any item |
 | `brief_propose_diff` / `brief_apply_diff` / `brief_discard_diff` / `brief_undo_diff` | Explicit `old → new` suggested edits (never silently overwrite) |
 | `brief_attach` / `brief_detach` | Apply the active Brief to chat context or detach cleanly |

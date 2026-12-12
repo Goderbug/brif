@@ -543,6 +543,33 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .marker.established { background: var(--surface); color: var(--pos); border-color: var(--pos-bd); }
 .marker.assumed { background: var(--surface); color: var(--ask); border-color: var(--ask-bd); }
 .marker.killed { background: var(--bg); color: var(--ink-3); border-color: var(--border-strong); }
+.marker.turn { background: var(--surface); color: var(--diff); border-color: var(--diff-bd); }
+
+.commit.is-turn {
+  padding-top: 13px;
+  padding-bottom: 7px;
+  border-top: 1px solid var(--border-strong);
+  margin-top: 4px;
+}
+.commit.is-turn:first-child {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 9px;
+}
+.turn-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.turn-reason {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--ink-3);
+  line-height: 1.4;
+}
 .marker.guardrail { background: var(--surface); color: var(--warn); border-color: var(--warn-bd); }
 .marker.diff { background: var(--surface); color: var(--blue); border-color: var(--blue-bd); }
 

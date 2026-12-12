@@ -10,23 +10,48 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { formatEventSummary } from './store.mjs';
 import { BriefStore } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://brief-card/app.html';
-const SERVER_INFO = { name: 'brif', version: '0.2.0' };
+const SERVER_INFO = { name: 'brif', version: '0.3.0' };
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Parse --data_dir=... (defaults to ~/.brif so npx installs persist safely across runs)
 let dataDir = path.join(os.homedir(), '.brif');
+/** Optional override for this connection's event-consumer id. */
+let explicitConsumerId = null;
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg.startsWith('--data_dir=')) dataDir = arg.slice('--data_dir='.length);
   else if (arg === '--data_dir' && process.argv[i + 1]) dataDir = process.argv[++i];
+  else if (arg.startsWith('--consumer_id=')) explicitConsumerId = arg.slice('--consumer_id='.length);
+  else if (arg === '--consumer_id' && process.argv[i + 1]) explicitConsumerId = process.argv[++i];
 }
 
 const store = new BriefStore(dataDir);
+
+/**
+ * Consumer identity for event cursors. A stdio MCP server serves exactly one client,
+ * so the client's own name is a stable identity: mcp:<clientInfo.name>.
+ */
+let consumerName = 'unknown';
+/** Fallback identity for clients that never send initialize (protocol-incomplete but tolerated). */
+const DEFAULT_CONSUMER_ID = 'mcp:default';
+let consumerId = explicitConsumerId || null;
+
+function consumerFor(clientInfo) {
+  consumerName = (clientInfo && clientInfo.name) || 'unknown';
+  consumerId = explicitConsumerId || `mcp:${consumerName}`;
+  try {
+    store.registerConsumer(consumerId, { label: consumerName });
+  } catch {
+    /* a consumer registry failure must never break tool serving */
+  }
+  return consumerId;
+}
 
 const PANE_META = {
   ui: { resourceUri: APP_URI },
@@ -67,15 +92,15 @@ const TOOLS = [
     name: 'brief_record_delta',
     title: 'Record Decision Delta',
     description:
-      'Primary write tool for the Brief commit stream. Append one or more semantic commits (established, assumed, or killed with optional shift & reason). Optionally set title when still default.',
+      'Primary write tool for the Brief commit stream. Append one or more semantic commits (established, assumed, killed with reason & optional shift, or turn to open a new phase when the direction changes without invalidating prior decisions). Optionally set title when still default.',
     inputSchema: {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Optional concise topic title (4–12 words).' },
-        type: { type: 'string', enum: ['established', 'assumed', 'killed'] },
-        text: { type: 'string', description: 'Decision or assumption statement.' },
+        type: { type: 'string', enum: ['established', 'assumed', 'killed', 'turn'] },
+        text: { type: 'string', description: 'Decision, assumption, or phase shift statement.' },
         shift: { type: 'string', description: 'When type="killed", what direction replaced it.' },
-        reason: { type: 'string', description: 'When type="killed", why it was rejected.' },
+        reason: { type: 'string', description: 'When type="killed" or "turn", why it was rejected or pivoted.' },
         supersedeId: { type: 'string', description: 'Optional commit ID superseded by this delta.' },
         items: {
           type: 'array',
@@ -83,7 +108,7 @@ const TOOLS = [
           items: {
             type: 'object',
             properties: {
-              type: { type: 'string', enum: ['established', 'assumed', 'killed'] },
+              type: { type: 'string', enum: ['established', 'assumed', 'killed', 'turn'] },
               text: { type: 'string' },
               shift: { type: 'string' },
               reason: { type: 'string' },
@@ -108,6 +133,7 @@ const TOOLS = [
         action: { type: 'string', enum: ['confirm', 'kill', 'restore_assumed', 'delete'] },
         reason: { type: 'string' },
         shift: { type: 'string' },
+        origin: { type: 'string', enum: ['agent', 'human'], description: 'Optional caller origin (panels pass "human").' },
       },
       required: ['id', 'action'],
     },
@@ -189,14 +215,24 @@ const TOOLS = [
     name: 'brief_apply_diff',
     title: 'Apply Pending Diff',
     description: 'Apply the currently pending old → new diff to the Brief.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        origin: { type: 'string', enum: ['agent', 'human'] },
+      },
+    },
     _meta: BOTH_INLINE_META,
   },
   {
     name: 'brief_discard_diff',
     title: 'Discard Pending Diff',
     description: 'Discard the currently pending diff without modifying the Brief.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        origin: { type: 'string', enum: ['agent', 'human'] },
+      },
+    },
     _meta: BOTH_META,
   },
   {
@@ -214,6 +250,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         answer: { type: 'string' },
+        origin: { type: 'string', enum: ['agent', 'human'] },
       },
       required: ['answer'],
     },
@@ -224,7 +261,12 @@ const TOOLS = [
     title: 'Attach Brief to Session',
     description:
       'Attach the Brief as the active session contract ("Start with this brief"). Fails if the blocking question is still open or a diff is still pending.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        origin: { type: 'string', enum: ['agent', 'human'] },
+      },
+    },
     _meta: BOTH_INLINE_META,
   },
   {
@@ -232,7 +274,12 @@ const TOOLS = [
     title: 'Detach (Suspend) Brief',
     description:
       'Suspend/detach the currently attached Brief from the active session without deleting its contents or overrides.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        origin: { type: 'string', enum: ['agent', 'human'] },
+      },
+    },
     _meta: BOTH_META,
   },
   {
@@ -319,6 +366,7 @@ const TOOLS = [
         id: { type: 'string', description: 'Stop Doing rule ID.' },
         reason: { type: 'string', description: 'Required explicit justification when overriding.' },
         restore: { type: 'boolean', description: 'Set true to remove the override and restore the guardrail.' },
+        origin: { type: 'string', enum: ['agent', 'human'] },
       },
       required: ['id'],
     },
@@ -341,10 +389,15 @@ function formatRuleLine(g, overrides = {}) {
   return `- [${g.id}] ${g.title}${suffix}`;
 }
 
-function summarizeText(snapshot, prefix = '', { includeAllRules = false } = {}) {
+function summarizeText(snapshot, prefix = '', { includeAllRules = false, humanEvents = [] } = {}) {
   const { brief, activeGuardrails, stopDoing } = snapshot;
   const commits = brief.commits || [];
   const lines = [];
+  const humanBlock = formatEventSummary(humanEvents);
+  if (humanBlock) {
+    lines.push(humanBlock);
+    lines.push('');
+  }
   if (prefix) {
     lines.push(prefix);
     lines.push('');
@@ -354,11 +407,37 @@ function summarizeText(snapshot, prefix = '', { includeAllRules = false } = {}) 
   const est = commits.filter((c) => c.type === 'established');
   const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
   const killed = commits.filter((c) => c.type === 'killed');
+  const turns = commits.filter((c) => c.type === 'turn');
 
-  if (est.length) {
-    lines.push('');
-    lines.push(`## Confirmed (${est.length})`);
-    for (const c of est) lines.push(`- [${c.id}] ${c.text}`);
+  if (est.length || turns.length) {
+    if (turns.length === 0) {
+      lines.push('');
+      lines.push(`## Confirmed (${est.length})`);
+      for (const c of est) lines.push(`- [${c.id}] ${c.text}`);
+    } else {
+      const groups = [];
+      let group = { turn: null, items: [] };
+      for (const c of commits) {
+        if (c.type === 'turn') {
+          if (group.turn || group.items.length) groups.push(group);
+          group = { turn: c, items: [] };
+          continue;
+        }
+        if (c.type === 'established') group.items.push(c);
+      }
+      if (group.turn || group.items.length) groups.push(group);
+      for (const g of groups) {
+        lines.push('');
+        if (g.turn) {
+          lines.push(`## ⟳ [${g.turn.id}] ${g.turn.text}${g.turn.reason ? ` — ${g.turn.reason}` : ''}`);
+          lines.push(`### Confirmed (${g.items.length})`);
+          if (g.items.length === 0) lines.push('- *(No confirmed decisions in this phase yet)*');
+        } else {
+          lines.push(`## Confirmed (${g.items.length})`);
+        }
+        for (const c of g.items) lines.push(`- [${c.id}] ${c.text}`);
+      }
+    }
   }
   if (assumed.length) {
     lines.push('');
@@ -418,6 +497,7 @@ function handleToolCall(name, args = {}) {
   try {
     let snapshot;
     let prefix = '';
+    const isAgentCall = name !== 'brief_get_state' && args?.origin !== 'human';
 
     switch (name) {
       case 'brief_open':
@@ -433,14 +513,16 @@ function handleToolCall(name, args = {}) {
         prefix = `Updated commit ${args.id} (${args.action}).`;
         break;
       case 'brief_export_md': {
+        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, { briefId: args.id || null }) : [];
         const exported = store.exportMarkdown(args.id || null, {
           save: args.save !== false,
           outputDir: args.outputDir || null,
           lang: args.lang || null,
         });
-        const header = exported.savedPath ? `Saved to: ${exported.savedPath}\n\n` : '';
+        const humanBlock = formatEventSummary(humanEvents);
+        const header = [humanBlock, exported.savedPath ? `Saved to: ${exported.savedPath}` : ''].filter(Boolean).join('\n\n');
         return {
-          content: [{ type: 'text', text: `${header}${exported.markdown}` }],
+          content: [{ type: 'text', text: header ? `${header}\n\n${exported.markdown}` : exported.markdown }],
           structuredContent: exported,
         };
       }
@@ -453,11 +535,11 @@ function handleToolCall(name, args = {}) {
         prefix = `Diff proposed for ${snapshot.brief.pendingDiff.label}. Waiting for Apply/Discard.`;
         break;
       case 'brief_apply_diff':
-        snapshot = store.applyDiff();
+        snapshot = store.applyDiff({ origin: args.origin || 'agent' });
         prefix = `Applied diff (${snapshot.brief.lastAppliedDiff?.label || ''}).`;
         break;
       case 'brief_discard_diff':
-        snapshot = store.discardDiff();
+        snapshot = store.discardDiff({ origin: args.origin || 'agent' });
         prefix = 'Discarded pending diff.';
         break;
       case 'brief_undo_diff':
@@ -465,24 +547,27 @@ function handleToolCall(name, args = {}) {
         prefix = 'Undone last applied diff.';
         break;
       case 'brief_resolve_question':
-        snapshot = store.resolveQuestion(args.answer);
+        snapshot = store.resolveQuestion(args.answer, { origin: args.origin || 'agent' });
         prefix = 'Open decision resolved. Brief is ready to attach.';
         break;
       case 'brief_attach':
-        snapshot = store.attachBrief();
+        snapshot = store.attachBrief({ origin: args.origin || 'agent' });
         prefix = 'Brief attached to session.';
         break;
       case 'brief_detach':
-        snapshot = store.detachBrief();
+        snapshot = store.detachBrief({ origin: args.origin || 'agent' });
         prefix = 'Brief detached (suspended) from session. All contents preserved.';
         break;
       case 'brief_list': {
+        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
         snapshot = store.getSnapshot();
+        const humanBlock = formatEventSummary(humanEvents);
         const listLines = (snapshot.briefs || []).map(
           (b) => `- [${b.id}] ${b.title} (${b.status}${b.isActive ? ', active' : ''}): ${b.summary || '(empty)'}`
         );
+        const text = [humanBlock, `Saved Briefs (${snapshot.briefs.length}):\n${listLines.join('\n')}`].filter(Boolean).join('\n\n');
         return {
-          content: [{ type: 'text', text: `Saved Briefs (${snapshot.briefs.length}):\n${listLines.join('\n')}` }],
+          content: [{ type: 'text', text }],
           structuredContent: snapshot,
         };
       }
@@ -495,10 +580,11 @@ function handleToolCall(name, args = {}) {
         prefix = `Switched active Brief to "${snapshot.brief.title}".`;
         break;
       case 'stop_doing_list': {
+        const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
         snapshot = store.getSnapshot();
         const prefixText = `Loaded ${snapshot.stopDoing.length} rules (${snapshot.activeGuardrails.length} active).`;
         return {
-          content: [{ type: 'text', text: summarizeText(snapshot, prefixText, { includeAllRules: true }) }],
+          content: [{ type: 'text', text: summarizeText(snapshot, prefixText, { includeAllRules: true, humanEvents }) }],
           structuredContent: snapshot,
         };
       }
@@ -521,8 +607,10 @@ function handleToolCall(name, args = {}) {
         };
     }
 
+    const humanEvents = isAgentCall ? store.consumeEvents(consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID, {}) : [];
+    if (humanEvents.length) snapshot = store.getSnapshot();
     return {
-      content: [{ type: 'text', text: summarizeText(snapshot, prefix) }],
+      content: [{ type: 'text', text: summarizeText(snapshot, prefix, { humanEvents }) }],
       structuredContent: snapshot,
     };
   } catch (err) {
@@ -545,6 +633,7 @@ function handleMessage(msg) {
   if (id === undefined || id === null) return;
 
   if (method === 'initialize') {
+    consumerFor(params?.clientInfo);
     const requested = params?.protocolVersion;
     const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
       ? requested

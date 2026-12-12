@@ -19,7 +19,7 @@
 
 **brif** 不是臃肿的 PRD 表单，也不是多余的第二个聊天框。它安静地停在对话旁，只做三件事：
 
-1. **把已确认的决定留在视野里（`+`）** — 忠实记录每一条已确认决定与已排除方案（`×` 及转向原因），不随聊天记录滚走。
+1. **把已确认的决定与阶段转向留在视野里（`+` / `⟳`）** — 忠实记录每一条已确认决定、方向演进的阶段转向（`⟳`）与已排除方案（`×` 及原因），不随聊天记录滚走。
 2. **暴露 AI 的隐性推测（`?`）** — AI 自己猜的内容显式标为 **AI 推测**，支持侧边栏一键 **确认 / 排除**（带 4.5 秒一键撤销）；修改已有条目一律走显式 **建议修改（`old → new`）**，绝不静默覆盖。
 3. **把“不要做”变成可审计的规则（`!`）** — 跨会话本地持久化保存（`~/.brif/`）；需要临时跳过某条规则时，必须填写 **例外说明** 并留存审计记录。
 
@@ -45,9 +45,27 @@ git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\
 
 然后在 Antigravity 的 **Plugins Manager（插件管理）** 中启用 **brif**，在任意对话输入 `/brief` 即可开始。
 
-### Cursor / Claude Code / Windsurf / Claude Desktop
+### Cursor / Claude Code / Windsurf / DSH / CLI 宿主
 
-在你的 MCP 配置中加入：
+推荐全局安装一次（启动最快、离线可用）：
+
+```bash
+npm i -g brif-mcp
+```
+
+然后在你的 MCP 配置中加入：
+
+```json
+{
+  "mcpServers": {
+    "brif": {
+      "command": "brif-mcp"
+    }
+  }
+}
+```
+
+也可以免安装直接通过 `npx` 启动：
 
 ```json
 {
@@ -61,8 +79,9 @@ git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\
 ```
 
 - 支持 **SEP-1865 MCP Apps** 的宿主自动渲染交互侧边栏（自适应深浅色与中/英文）；
-- 纯文本 MCP 宿主（CLI / DSH / Claude Code 等）返回一等公民级别的结构化 Markdown 视图，完整暴露条目与规则 `id` 以便直接操作；
-- 数据默认本地保存在 `~/.brif/`（可通过 `--data_dir=/path` 自定义目录）；
+- 纯文本 MCP 宿主（CLI / DSH / Claude Code / Codex 等）返回一等公民级别的结构化 Markdown 视图，并支持多宿主并发共享 `~/.brif/` 时的独立游标回执同步；
+- 宿主无关的 Skill 规程随包附带在 `skills/brief/SKILL.md`；
+- 数据默认本地保存在 `~/.brif/`（可通过 `--data_dir=/path` 或 `--consumer_id=my-host` 自定义）；
 - 如果本机 `~/.npm` 缓存权限导致 `npx` 报 `EPERM`，可直接克隆仓库用 `node` 启动：
 
 ```json

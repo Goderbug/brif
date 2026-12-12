@@ -36,6 +36,7 @@ const I18N = {
     labelSettled: '已确认',
     labelAssumed: 'AI 推测',
     labelKilled: '已排除',
+    labelTurn: '阶段转向',
     btnConfirm: '确认',
     btnKill: '排除',
     btnApply: '应用',
@@ -123,6 +124,7 @@ const I18N = {
     labelSettled: 'Confirmed',
     labelAssumed: 'Assumed',
     labelKilled: 'Dropped',
+    labelTurn: 'Phase',
     btnConfirm: 'Confirm',
     btnKill: 'Drop',
     btnApply: 'Apply',
@@ -218,6 +220,7 @@ const SVG = {
   established: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2.5v7M2.5 6h7"/></svg>',
   assumed: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.3 4.3a1.8 1.8 0 0 1 3.4.7c0 1.1-1.7 1.3-1.7 2.4"/><circle cx="6" cy="9.6" r="0.6" fill="currentColor" stroke="none"/></svg>',
   killed: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3.2 3.2l5.6 5.6M8.8 3.2L3.2 8.8"/></svg>',
+  turn: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.4 5.2A3.6 3.6 0 1 0 9.6 7"/><path d="M7.6 5.2h1.9V3.3"/></svg>',
   guardrail: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6 2.6v4.3"/><circle cx="6" cy="9.4" r="0.65" fill="currentColor" stroke="none"/></svg>',
   diff: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h7M7.3 2L9.5 4 7.3 6M9.5 8h-7M4.7 6L2.5 8l2.2 2"/></svg>',
   chevron: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2.8L7.8 6 4.5 9.2"/></svg>',
@@ -349,13 +352,40 @@ async function runTool(name, args = {}) {
 function formatBriefContext(brief, activeGuardrails) {
   const commits = brief.commits || [];
   const est = commits.filter((c) => c.type === 'established');
+  const turns = commits.filter((c) => c.type === 'turn');
   const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
   const killed = commits.filter((c) => c.type === 'killed');
   const isEn = lang === 'en';
+  const confirmedLines = [];
+  if (turns.length === 0) {
+    if (est.length) {
+      confirmedLines.push(isEn ? 'Confirmed:' : '已确认:');
+      confirmedLines.push(...est.map((c) => `- ${c.text}`));
+    }
+  } else {
+    let hasHeader = false;
+    for (const c of commits) {
+      if (c.type === 'turn') {
+        confirmedLines.push(`⟳ ${c.text}${c.reason ? ` — ${c.reason}` : ''}`);
+        hasHeader = true;
+      } else if (c.type === 'established') {
+        if (!hasHeader) {
+          confirmedLines.push(isEn ? 'Confirmed:' : '已确认:');
+          hasHeader = true;
+        }
+        confirmedLines.push(`- ${c.text}`);
+      }
+    }
+  }
+  const emptyNote = commits.length === 0
+    ? (isEn
+      ? '(Empty Brief — record confirmed decisions, assumptions, turns, and dropped options here as the conversation progresses.)'
+      : '（空白 Brief — 对话中产生的确认决定、AI 推测、阶段转向与排除项将同步到此 Brief。）')
+    : '';
   const lines = [
     isEn ? `[Active Brief: ${brief.title}]` : `[已生效 Brief: ${brief.title}]`,
-    est.length ? (isEn ? 'Confirmed:' : '已确认:') : '',
-    ...est.map((c) => `- ${c.text}`),
+    emptyNote,
+    ...confirmedLines,
     assumed.length ? (isEn ? 'Assumed (pending):' : 'AI 推测（待确认）:') : '',
     ...assumed.map((c) => (isEn ? `- [Assumed] ${c.text}` : `- [AI 推测] ${c.text}`)),
     killed.length ? (isEn ? 'Dropped:' : '已排除:') : '',
@@ -401,7 +431,13 @@ function buildStream(brief, activeGuardrails) {
       id: c.id,
       type: c.type,
       commit: c,
-      label: c.type === 'established' ? t('labelSettled') : c.type === 'assumed' ? t('labelAssumed') : t('labelKilled'),
+      label: c.type === 'established'
+        ? t('labelSettled')
+        : c.type === 'assumed'
+          ? t('labelAssumed')
+          : c.type === 'turn'
+            ? t('labelTurn')
+            : t('labelKilled'),
       text: c.text,
       shift: c.shift || '',
       reason: c.reason || '',
@@ -442,6 +478,7 @@ function renderBriefView() {
   const rowsHtml = visible.map((item) => {
     const cls = ['commit'];
     if (item.type === 'killed') cls.push('is-killed');
+    if (item.type === 'turn') cls.push('is-turn');
     if (item.type === 'assumed' || item.type === 'openQuestion') cls.push('is-pending');
     if (item.type === 'guardrail') cls.push('is-guardrail');
     if (item.type === 'diff') cls.push('is-diff');
@@ -451,7 +488,9 @@ function renderBriefView() {
     const isPendingAttr = (item.type === 'assumed' || item.type === 'openQuestion') ? 'data-pending-node="1"' : '';
 
     let bodyHtml = '';
-    if (item.type === 'established') {
+    if (item.type === 'turn') {
+      bodyHtml = `<p class="turn-title">${esc(item.text)}</p>${item.reason ? `<p class="turn-reason">${esc(item.reason)}</p>` : ''}`;
+    } else if (item.type === 'established') {
       const isPinned = pinnedIds.has(item.id);
       bodyHtml = `<div class="settled-row">
         <p class="node-text">${esc(item.text)}</p>
@@ -619,7 +658,7 @@ function renderBriefView() {
         ${hasBriefContent ? `<button class="icon-btn" type="button" data-export-md="1" title="${esc(t('exportTitle'))}" ${busy ? 'disabled' : ''}>${SVG.download}<span>.md</span></button>` : ''}
         ${isAttached
           ? `<button class="attach-btn detach" type="button" data-detach="1" ${busy ? 'disabled' : ''}>${esc(t('btnDetach'))}</button>`
-          : `<button class="attach-btn" type="button" data-attach="1" ${busy || !hasBriefContent ? 'disabled' : ''}>${esc(t('btnAttach'))}</button>`}
+          : `<button class="attach-btn" type="button" data-attach="1" ${busy ? 'disabled' : ''}>${esc(t('btnAttach'))}</button>`}
       </div>
     </footer>
   `;
@@ -719,7 +758,7 @@ function render() {
 }
 
 async function doAttach() {
-  const ok = await runTool('brief_attach');
+  const ok = await runTool('brief_attach', { origin: 'human' });
   if (ok && snapshot) {
     showAttachWarn = false;
     const ctxText = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
@@ -760,7 +799,7 @@ async function doExportMd() {
 }
 
 async function doDetach() {
-  const ok = await runTool('brief_detach');
+  const ok = await runTool('brief_detach', { origin: 'human' });
   if (ok && snapshot) {
     if (caps?.updateModelContext) {
       try {
@@ -839,20 +878,20 @@ root.addEventListener('click', async (e) => {
   }
   if (btn.dataset.confirmC) {
     const id = btn.dataset.confirmC;
-    const ok = await runTool('brief_triage_commit', { id, action: 'confirm' });
+    const ok = await runTool('brief_triage_commit', { id, action: 'confirm', origin: 'human' });
     if (ok) {
       showToast(t('toastConfirmed'), async () => {
-        await runTool('brief_triage_commit', { id, action: 'restore_assumed' });
+        await runTool('brief_triage_commit', { id, action: 'restore_assumed', origin: 'human' });
       });
     }
     return;
   }
   if (btn.dataset.killC) {
     const id = btn.dataset.killC;
-    const ok = await runTool('brief_triage_commit', { id, action: 'kill', reason: t('killManualReason') });
+    const ok = await runTool('brief_triage_commit', { id, action: 'kill', reason: t('killManualReason'), origin: 'human' });
     if (ok) {
       showToast(t('toastKilled'), async () => {
-        await runTool('brief_triage_commit', { id, action: 'restore_assumed' });
+        await runTool('brief_triage_commit', { id, action: 'restore_assumed', origin: 'human' });
       });
     }
     return;
@@ -865,7 +904,7 @@ root.addEventListener('click', async (e) => {
   }
   if (btn.dataset.resolveOpt) {
     const answer = btn.dataset.resolveOpt;
-    const ok = await runTool('brief_resolve_question', { answer });
+    const ok = await runTool('brief_resolve_question', { answer, origin: 'human' });
     if (ok) showToast(t('toastResolved', answer));
     return;
   }
@@ -875,12 +914,12 @@ root.addEventListener('click', async (e) => {
     const val = document.getElementById('otherInput')?.value?.trim();
     if (!val) { errorText = t('otherRequired'); render(); return; }
     otherOpen = false;
-    const ok = await runTool('brief_resolve_question', { answer: val });
+    const ok = await runTool('brief_resolve_question', { answer: val, origin: 'human' });
     if (ok) showToast(t('toastResolved', val));
     return;
   }
-  if (btn.dataset.applyDiff) { await runTool('brief_apply_diff'); return; }
-  if (btn.dataset.discardDiff) { await runTool('brief_discard_diff'); return; }
+  if (btn.dataset.applyDiff) { await runTool('brief_apply_diff', { origin: 'human' }); return; }
+  if (btn.dataset.discardDiff) { await runTool('brief_discard_diff', { origin: 'human' }); return; }
   if (btn.dataset.attach) {
     const { brief } = snapshot;
     const hasPending =
@@ -910,17 +949,17 @@ root.addEventListener('click', async (e) => {
     if (!reason) { overrideErrId = id; render(); return; }
     overridingId = null;
     overrideErrId = null;
-    const ok = await runTool('guardrail_override', { id, reason });
+    const ok = await runTool('guardrail_override', { id, reason, origin: 'human' });
     if (ok) {
       showToast(t('toastOverridden'), async () => {
-        await runTool('guardrail_override', { id, restore: true });
+        await runTool('guardrail_override', { id, restore: true, origin: 'human' });
       });
     }
     return;
   }
   if (btn.dataset.restoreG) {
     const id = btn.dataset.restoreG;
-    const ok = await runTool('guardrail_override', { id, restore: true });
+    const ok = await runTool('guardrail_override', { id, restore: true, origin: 'human' });
     if (ok) showToast(t('toastRestoredGuardrail'));
     return;
   }
