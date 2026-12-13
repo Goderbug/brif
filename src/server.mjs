@@ -16,7 +16,7 @@ import { BriefStore } from './store.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = path.resolve(__dirname, '..');
 const APP_URI = 'ui://brief-card/app.html';
-const SERVER_INFO = { name: 'brif', version: '0.4.0' };
+const SERVER_INFO = { name: 'brif', version: '0.5.0' };
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 
 // Parse --data_dir=..., --consumer_id=..., --session_id=... (defaults to ~/.brif)
@@ -25,6 +25,12 @@ let dataDir = path.join(os.homedir(), '.brif');
 let explicitConsumerId = null;
 /** Optional default chat session id for scoping Briefs to this conversation. */
 let explicitSessionId = null;
+/** Optional default workspace path for L2 project-level Brief scoping when sessionId is absent. */
+let explicitWorkspace = null;
+/** Optional host identifier (e.g. antigravity, dsh, claude-code) stored as binding metadata. */
+let explicitHost = null;
+/** When true (--session_mode=strict), reads without sessionId/workspace return clean unbound state instead of leaking global activeBriefId. */
+let strictSession = false;
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
   if (arg.startsWith('--data_dir=')) dataDir = arg.slice('--data_dir='.length);
@@ -33,6 +39,12 @@ for (let i = 2; i < process.argv.length; i++) {
   else if (arg === '--consumer_id' && process.argv[i + 1]) explicitConsumerId = process.argv[++i];
   else if (arg.startsWith('--session_id=')) explicitSessionId = arg.slice('--session_id='.length);
   else if (arg === '--session_id' && process.argv[i + 1]) explicitSessionId = process.argv[++i];
+  else if (arg.startsWith('--workspace=')) explicitWorkspace = arg.slice('--workspace='.length);
+  else if (arg === '--workspace' && process.argv[i + 1]) explicitWorkspace = process.argv[++i];
+  else if (arg.startsWith('--host=')) explicitHost = arg.slice('--host='.length);
+  else if (arg === '--host' && process.argv[i + 1]) explicitHost = process.argv[++i];
+  else if (arg === '--session_mode=strict') strictSession = true;
+  else if (arg === '--session_mode' && process.argv[i + 1] === 'strict') { strictSession = true; i++; }
 }
 
 const store = new BriefStore(dataDir);
@@ -531,19 +543,39 @@ function readAppHtml() {
   return fs.readFileSync(htmlPath, 'utf8');
 }
 
-function handleToolCall(name, args = {}) {
+function handleToolCall(name, args = {}, meta = null) {
   try {
     let snapshot;
     let prefix = '';
     const isAgentCall = name !== 'brief_get_state' && args?.origin !== 'human';
-    const sessionId = (typeof args?.sessionId === 'string' && args.sessionId.trim()) ? args.sessionId.trim() : explicitSessionId;
-    const withSession = { ...args, sessionId };
+    const metaSessionId =
+      (typeof meta?.sessionId === 'string' && meta.sessionId.trim()) ||
+      (typeof meta?.conversationId === 'string' && meta.conversationId.trim()) ||
+      null;
+    const sessionId =
+      (typeof args?.sessionId === 'string' && args.sessionId.trim())
+        ? args.sessionId.trim()
+        : (metaSessionId || explicitSessionId);
+    const metaWorkspace =
+      (typeof meta?.workspace === 'string' && meta.workspace.trim()) || null;
+    const workspace =
+      (typeof args?.workspace === 'string' && args.workspace.trim())
+        ? args.workspace.trim()
+        : (metaWorkspace || explicitWorkspace);
+    const metaHost =
+      (typeof meta?.host === 'string' && meta.host.trim()) || null;
+    const host =
+      (typeof args?.host === 'string' && args.host.trim())
+        ? args.host.trim()
+        : (metaHost || explicitHost);
+    const scopeOpts = { sessionId, workspace, host };
+    const withSession = { ...args, ...scopeOpts };
     const effectiveConsumer = consumerId || explicitConsumerId || DEFAULT_CONSUMER_ID;
 
     switch (name) {
       case 'brief_open':
       case 'brief_get_state':
-        snapshot = store.getSnapshot({ sessionId });
+        snapshot = store.getSnapshot({ ...scopeOpts, strictSession });
         break;
       case 'brief_record_delta':
         snapshot = store.recordDelta(withSession);
@@ -558,10 +590,10 @@ function handleToolCall(name, args = {}) {
           save: args.save !== false,
           outputDir: args.outputDir || null,
           lang: args.lang || null,
-          sessionId,
+          ...scopeOpts,
         });
-        const snapForScope = store.getSnapshot({ sessionId });
-        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: args.id || snapForScope.brief?.id || null, sessionId }) : [];
+        const snapForScope = store.getSnapshot(scopeOpts);
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: args.id || snapForScope.brief?.id || null, sessionId, workspace }) : [];
         const humanBlock = formatEventSummary(humanEvents);
         const header = [humanBlock, exported.savedPath ? `Saved to: ${exported.savedPath}` : ''].filter(Boolean).join('\n\n');
         return {
@@ -578,32 +610,32 @@ function handleToolCall(name, args = {}) {
         prefix = `Diff proposed for ${snapshot.brief.pendingDiff.label}. Waiting for Apply/Discard.`;
         break;
       case 'brief_apply_diff':
-        snapshot = store.applyDiff({ origin: args.origin || 'agent', sessionId });
+        snapshot = store.applyDiff({ origin: args.origin || 'agent', ...scopeOpts });
         prefix = `Applied diff (${snapshot.brief.lastAppliedDiff?.label || ''}).`;
         break;
       case 'brief_discard_diff':
-        snapshot = store.discardDiff({ origin: args.origin || 'agent', sessionId });
+        snapshot = store.discardDiff({ origin: args.origin || 'agent', ...scopeOpts });
         prefix = 'Discarded pending diff.';
         break;
       case 'brief_undo_diff':
-        snapshot = store.undoDiff({ sessionId });
+        snapshot = store.undoDiff(scopeOpts);
         prefix = 'Undone last applied diff.';
         break;
       case 'brief_resolve_question':
-        snapshot = store.resolveQuestion(args.answer, { origin: args.origin || 'agent', sessionId });
+        snapshot = store.resolveQuestion(args.answer, { origin: args.origin || 'agent', ...scopeOpts });
         prefix = 'Open decision resolved. Brief is ready to attach.';
         break;
       case 'brief_attach':
-        snapshot = store.attachBrief({ origin: args.origin || 'agent', sessionId });
+        snapshot = store.attachBrief({ origin: args.origin || 'agent', ...scopeOpts });
         prefix = 'Brief attached to session.';
         break;
       case 'brief_detach':
-        snapshot = store.detachBrief({ origin: args.origin || 'agent', sessionId });
+        snapshot = store.detachBrief({ origin: args.origin || 'agent', ...scopeOpts });
         prefix = 'Brief detached (suspended) from session. All contents preserved.';
         break;
       case 'brief_list': {
-        snapshot = store.getSnapshot({ sessionId });
-        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
+        snapshot = store.getSnapshot({ ...scopeOpts, strictSession });
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId, workspace }) : [];
         const humanBlock = formatEventSummary(humanEvents);
         const listLines = (snapshot.briefs || []).map(
           (b) => `- [${b.id}] ${b.title} (${b.status}${b.isActive ? ', active' : ''}): ${b.summary || '(empty)'}`
@@ -619,12 +651,12 @@ function handleToolCall(name, args = {}) {
         prefix = `Created new draft Brief "${snapshot.brief.title}". Previous Briefs preserved.`;
         break;
       case 'brief_select':
-        snapshot = store.selectBrief(args.id, { sessionId });
+        snapshot = store.selectBrief(args.id, scopeOpts);
         prefix = `Switched active Brief to "${snapshot.brief.title}".`;
         break;
       case 'stop_doing_list': {
-        snapshot = store.getSnapshot({ sessionId });
-        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
+        snapshot = store.getSnapshot(scopeOpts);
+        const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId, workspace }) : [];
         const prefixText = `Loaded ${snapshot.stopDoing.length} rules (${snapshot.activeGuardrails.length} active).`;
         return {
           content: [{ type: 'text', text: summarizeText(snapshot, prefixText, { includeAllRules: true, humanEvents }) }],
@@ -633,12 +665,12 @@ function handleToolCall(name, args = {}) {
       }
       case 'stop_doing_add':
         store.addStopDoing(args);
-        snapshot = store.getSnapshot({ sessionId });
+        snapshot = store.getSnapshot(scopeOpts);
         prefix = `Saved Stop Doing rule: "${args.title}".`;
         break;
       case 'stop_doing_update':
         store.updateStopDoing(args);
-        snapshot = store.getSnapshot({ sessionId });
+        snapshot = store.getSnapshot(scopeOpts);
         prefix = `Stop Doing rule updated (${args.action}).`;
         break;
       case 'guardrail_override':
@@ -652,8 +684,8 @@ function handleToolCall(name, args = {}) {
         };
     }
 
-    const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId }) : [];
-    if (humanEvents.length) snapshot = store.getSnapshot({ sessionId });
+    const humanEvents = isAgentCall ? store.consumeEvents(effectiveConsumer, { briefId: snapshot.brief?.id || null, sessionId, workspace }) : [];
+    if (humanEvents.length) snapshot = store.getSnapshot(scopeOpts);
     return {
       content: [{ type: 'text', text: summarizeText(snapshot, prefix, { humanEvents }) }],
       structuredContent: snapshot,
@@ -709,7 +741,7 @@ function handleMessage(msg) {
   }
 
   if (method === 'tools/call') {
-    const result = handleToolCall(params?.name, params?.arguments || {});
+    const result = handleToolCall(params?.name, params?.arguments || {}, params?._meta || null);
     send({ jsonrpc: '2.0', id, result });
     return;
   }

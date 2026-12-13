@@ -80,6 +80,9 @@ function upgradeToV4(input) {
   if (!state.sessions || typeof state.sessions !== 'object' || Array.isArray(state.sessions)) {
     state.sessions = {};
   }
+  if (!state.workspaces || typeof state.workspaces !== 'object' || Array.isArray(state.workspaces)) {
+    state.workspaces = {};
+  }
   for (const brief of state.briefs || []) {
     const legacy = brief && Array.isArray(brief.pendingHumanEvents) ? brief.pendingHumanEvents : [];
     for (const ev of legacy) {
@@ -136,10 +139,72 @@ function normalizeCommit(raw = {}, { strict = false } = {}) {
   };
 }
 
-function isEffectiveAttached(state, brief, sessionId = null) {
+function normalizeSessionId(sessionId) {
+  const s = typeof sessionId === 'string' ? sessionId.trim() : '';
+  return s || null;
+}
+
+function normalizeWorkspace(workspace) {
+  const s = typeof workspace === 'string' ? workspace.trim() : '';
+  return s ? path.resolve(s) : null;
+}
+
+function normalizeHost(host) {
+  const s = typeof host === 'string' ? host.trim() : '';
+  return s || null;
+}
+
+function normalizeScope(raw = null) {
+  if (typeof raw === 'string') {
+    const sid = normalizeSessionId(raw);
+    return { level: sid ? 'session' : 'global', sessionId: sid, workspace: null, host: null, key: sid };
+  }
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const sid = normalizeSessionId(obj.sessionId);
+  const ws = normalizeWorkspace(obj.workspace);
+  const host = normalizeHost(obj.host);
+  if (sid) return { level: 'session', sessionId: sid, workspace: ws, host, key: sid };
+  if (ws) return { level: 'workspace', sessionId: null, workspace: ws, host, key: ws };
+  return { level: 'global', sessionId: null, workspace: null, host, key: null };
+}
+
+function getScopeEntry(state, rawScope) {
+  const scope = normalizeScope(rawScope);
+  if (scope.level === 'session') {
+    if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
+    return { scope, map: state.sessions, binding: state.sessions[scope.key] || null };
+  }
+  if (scope.level === 'workspace') {
+    if (!state.workspaces || typeof state.workspaces !== 'object') state.workspaces = {};
+    return { scope, map: state.workspaces, binding: state.workspaces[scope.key] || null };
+  }
+  return { scope, map: null, binding: null };
+}
+
+function writeScopeEntry(state, rawScope, briefId, { attached, updatedAt } = {}) {
+  const { scope, map, binding: prev } = getScopeEntry(state, rawScope);
+  if (!map || !scope.key) return null;
+  const nextAttached =
+    typeof attached === 'boolean'
+      ? attached
+      : Boolean(prev && prev.briefId === briefId && prev.attached);
+  const host = scope.host || prev?.host || null;
+  const workspace = scope.level === 'session' ? (scope.workspace || prev?.workspace || null) : null;
+  const entry = {
+    briefId,
+    attached: nextAttached,
+    ...(host ? { host } : {}),
+    ...(workspace ? { workspace } : {}),
+    updatedAt: updatedAt || new Date().toISOString(),
+  };
+  map[scope.key] = entry;
+  return entry;
+}
+
+function isEffectiveAttached(state, brief, rawScope = null) {
   if (!brief) return false;
-  if (sessionId) {
-    const binding = state.sessions && state.sessions[sessionId];
+  const { scope, binding } = getScopeEntry(state, rawScope);
+  if (scope.level !== 'global') {
     return Boolean(binding && binding.briefId === brief.id && binding.attached);
   }
   return brief.status === 'attached';
@@ -149,17 +214,18 @@ function isEffectiveAttached(state, brief, sessionId = null) {
  * Stage one model-facing receipt into the state being mutated.
  * Pure with respect to storage: the caller commits state exactly once via transact().
  */
-function recordHumanEvent(state, brief, { action, text = '', reason = '', forceNotify = false, sessionId = null }) {
+function recordHumanEvent(state, brief, { action, text = '', reason = '', forceNotify = false, sessionId = null, workspace = null, scope: rawScope = null }) {
   const policy = NOTIFY_POLICY[action];
   if (!policy || policy.notify === false) return null;
-  if (!forceNotify && !policy.force && !isEffectiveAttached(state, brief, sessionId)) return null;
+  const scope = normalizeScope(rawScope || { sessionId, workspace });
+  if (!forceNotify && !policy.force && !isEffectiveAttached(state, brief, scope)) return null;
   state.revision += 1;
-  const sid = normalizeSessionId(sessionId);
   const event = {
     seq: state.revision,
     at: new Date().toISOString(),
     briefId: brief.id,
-    ...(sid ? { sessionId: sid } : {}),
+    ...(scope.sessionId ? { sessionId: scope.sessionId } : {}),
+    ...(scope.level === 'workspace' && scope.workspace ? { workspace: scope.workspace } : {}),
     action,
     text: String(text || '').trim().slice(0, 200),
     reason: String(reason || '').trim().slice(0, 120),
@@ -174,58 +240,40 @@ function activeBriefOf(state) {
   return state.briefs.find((b) => b.id === state.activeBriefId) || state.briefs[0];
 }
 
-function normalizeSessionId(sessionId) {
-  const s = typeof sessionId === 'string' ? sessionId.trim() : '';
-  return s || null;
-}
-
 /**
- * Resolve the brief bound to a sessionId, or fall back to global activeBriefId when sessionId is omitted.
- * When sessionId is unbound:
+ * Resolve the brief bound to a scope (L3 session > L2 workspace > L1 global activeBriefId).
+ * When a scoped session/workspace is unbound:
  *   - autoCreate=false (read): returns { brief: null, binding: null, unbound: true } without polluting disk.
- *   - autoCreate=true (write): creates a fresh blank Brief and binds it to sessionId.
+ *   - autoCreate=true (write): creates a fresh blank Brief and binds it to that scope.
  */
-function resolveSessionBrief(state, sessionId, { autoCreate = false, input = {} } = {}) {
-  const sid = normalizeSessionId(sessionId);
-  if (!sid) {
-    return { brief: activeBriefOf(state), binding: null, unbound: false, sessionId: null };
+function resolveSessionBrief(state, rawScope, { autoCreate = false, input = {} } = {}) {
+  const { scope, binding } = getScopeEntry(state, rawScope);
+  if (scope.level === 'global') {
+    return { brief: activeBriefOf(state), binding: null, unbound: false, sessionId: null, workspace: null, scope };
   }
-  if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-  const binding = state.sessions[sid];
   const found = binding ? state.briefs.find((b) => b.id === binding.briefId) : null;
   if (found) {
-    return { brief: found, binding, unbound: false, sessionId: sid };
+    return { brief: found, binding, unbound: false, sessionId: scope.sessionId, workspace: scope.workspace, scope };
   }
   if (!autoCreate) {
-    return { brief: null, binding: null, unbound: true, sessionId: sid };
+    return { brief: null, binding: null, unbound: true, sessionId: scope.sessionId, workspace: scope.workspace, scope };
   }
   const next = blankBrief(input);
   state.briefs.unshift(next);
-  const nextBinding = {
-    briefId: next.id,
-    attached: false,
-    updatedAt: new Date().toISOString(),
-  };
-  state.sessions[sid] = nextBinding;
-  return { brief: next, binding: nextBinding, unbound: false, sessionId: sid };
+  const nextBinding = writeScopeEntry(state, scope, next.id, { attached: false, updatedAt: next.updatedAt });
+  return { brief: next, binding: nextBinding, unbound: false, sessionId: scope.sessionId, workspace: scope.workspace, scope };
 }
 
 /** Place a mutated brief into state, bumping its own revision and timestamp exactly once. */
-function putBrief(state, brief, sessionId = null) {
+function putBrief(state, brief, rawScope = null) {
   brief.revision = (Number.isInteger(brief.revision) && brief.revision >= 0 ? brief.revision : 0) + 1;
   brief.updatedAt = new Date().toISOString();
   const idx = state.briefs.findIndex((b) => b.id === brief.id);
   if (idx >= 0) state.briefs[idx] = brief;
   else state.briefs.unshift(brief);
-  const sid = normalizeSessionId(sessionId);
-  if (sid) {
-    if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-    const prev = state.sessions[sid];
-    state.sessions[sid] = {
-      briefId: brief.id,
-      attached: prev && prev.briefId === brief.id ? Boolean(prev.attached) : false,
-      updatedAt: brief.updatedAt,
-    };
+  const scope = normalizeScope(rawScope);
+  if (scope.level !== 'global') {
+    writeScopeEntry(state, scope, brief.id, { updatedAt: brief.updatedAt });
   } else {
     state.activeBriefId = brief.id;
   }
@@ -323,6 +371,7 @@ function defaultState() {
     revision: 0,
     events: [],
     sessions: {},
+    workspaces: {},
     activeBriefId: b.id,
     briefs: [b],
   };
@@ -401,6 +450,9 @@ export class BriefStore {
     if (!state.sessions || typeof state.sessions !== 'object' || Array.isArray(state.sessions)) {
       state.sessions = {};
     }
+    if (!state.workspaces || typeof state.workspaces !== 'object' || Array.isArray(state.workspaces)) {
+      state.workspaces = {};
+    }
     atomicWriteJson(this.briefPath, state);
     return state;
   }
@@ -449,17 +501,17 @@ export class BriefStore {
     return undefined;
   }
 
-  listBriefs({ sessionId = null } = {}) {
+  listBriefs({ sessionId = null, workspace = null, strictSession = false } = {}) {
     const state = this.getState();
-    const sid = normalizeSessionId(sessionId);
-    const binding = sid && state.sessions ? state.sessions[sid] : null;
-    const activeId = sid ? (binding ? binding.briefId : null) : state.activeBriefId;
+    const { scope, binding } = getScopeEntry(state, { sessionId, workspace });
+    const scoped = scope.level !== 'global';
+    const activeId = scoped ? (binding ? binding.briefId : null) : (strictSession ? null : state.activeBriefId);
     return state.briefs.map((b) => {
       const making = (b.commits || []).find((c) => c.id === 'making');
       const firstEst = making || (b.commits || []).find((c) => c.type === 'established');
-      const status = sid
+      const status = scoped
         ? (binding && binding.briefId === b.id && binding.attached ? 'attached' : 'draft')
-        : (b.status || 'draft');
+        : (strictSession ? 'draft' : (b.status || 'draft'));
       return {
         id: b.id,
         title: b.title || DEFAULT_TITLE,
@@ -473,7 +525,7 @@ export class BriefStore {
   }
 
   createBrief(input = {}) {
-    const sid = normalizeSessionId(input.sessionId);
+    const scope = normalizeScope(input);
     this.transact((state) => {
       const next = blankBrief(input);
       if (typeof input.making === 'string' && !isPlaceholder(input.making)) {
@@ -486,61 +538,45 @@ export class BriefStore {
         }
       }
       state.briefs.unshift(next);
-      if (sid) {
-        if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-        state.sessions[sid] = {
-          briefId: next.id,
-          attached: false,
-          updatedAt: next.updatedAt,
-        };
+      if (scope.level !== 'global') {
+        writeScopeEntry(state, scope, next.id, { attached: false, updatedAt: next.updatedAt });
       } else {
         state.activeBriefId = next.id;
       }
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  selectBrief(id, { sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  selectBrief(id, { sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
       const found = state.briefs.find((b) => b.id === id);
       if (!found) throw new Error(`Brief "${id}" not found.`);
-      if (sid) {
-        if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-        const prev = state.sessions[sid];
-        state.sessions[sid] = {
-          briefId: found.id,
-          attached: prev && prev.briefId === found.id ? Boolean(prev.attached) : false,
-          updatedAt: new Date().toISOString(),
-        };
+      if (scope.level !== 'global') {
+        writeScopeEntry(state, scope, found.id, { updatedAt: new Date().toISOString() });
       } else {
         state.activeBriefId = found.id;
       }
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  detachBrief({ origin = 'agent', sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  detachBrief({ origin = 'agent', sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-      const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+      const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
       if (!brief) throw new Error('No Brief is currently bound to this session.');
-      if (sid) {
-        if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-        state.sessions[sid] = {
-          briefId: brief.id,
-          attached: false,
-          updatedAt: new Date().toISOString(),
-        };
+      if (scope.level !== 'global') {
+        writeScopeEntry(state, scope, brief.id, { attached: false, updatedAt: new Date().toISOString() });
       } else {
         brief.status = 'draft';
       }
       if (origin === 'human') {
-        recordHumanEvent(state, brief, { action: 'detach', text: brief.title, forceNotify: true, sessionId: sid });
+        recordHumanEvent(state, brief, { action: 'detach', text: brief.title, forceNotify: true, scope });
       }
-      putBrief(state, brief, sid);
+      putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
   /**
@@ -568,14 +604,15 @@ export class BriefStore {
   }
 
   /** Register a consumer once; a new one starts at the current revision so history is not replayed. */
-  registerConsumer(consumerId, { label = '', sessionId = null } = {}) {
+  registerConsumer(consumerId, { label = '', sessionId = null, workspace = null } = {}) {
     if (!consumerId) return null;
-    const sid = normalizeSessionId(sessionId);
-    const cursorKey = sid ? `${consumerId}::${sid}` : consumerId;
+    const scope = normalizeScope({ sessionId, workspace });
+    const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
+    const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
     const doc = this.getConsumers();
     if (doc.consumers[cursorKey]) return doc.consumers[cursorKey];
     const state = this.getState();
-    const baseEntry = sid ? doc.consumers[consumerId] : null;
+    const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
     const initialSeq = baseEntry && Number.isInteger(baseEntry.lastSeq)
       ? baseEntry.lastSeq
       : (Number.isInteger(state.revision) ? state.revision : 0);
@@ -592,17 +629,18 @@ export class BriefStore {
   /**
    * Read the receipts this consumer has not seen and advance only its own cursor.
    * Other consumers keep their positions; nothing is cleared.
-   * When sessionId is provided, cursors and event delivery are scoped to that session's bound Brief.
+   * When sessionId (L3) or workspace (L2) is provided, cursors and event delivery are scoped to that binding's Brief.
    */
-  consumeEvents(consumerId, { briefId = null, sessionId = null } = {}) {
+  consumeEvents(consumerId, { briefId = null, sessionId = null, workspace = null } = {}) {
     if (!consumerId) return [];
     const state = this.getState();
-    const sid = normalizeSessionId(sessionId);
-    const cursorKey = sid ? `${consumerId}::${sid}` : consumerId;
+    const { scope, binding } = getScopeEntry(state, { sessionId, workspace });
+    const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
+    const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
     const doc = this.getConsumers();
     let entry = doc.consumers[cursorKey];
     if (!entry) {
-      const baseEntry = sid ? doc.consumers[consumerId] : null;
+      const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
       if (baseEntry && Number.isInteger(baseEntry.lastSeq)) {
         entry = {
           label: cursorKey,
@@ -611,27 +649,24 @@ export class BriefStore {
         };
         doc.consumers[cursorKey] = entry;
       } else {
-        this.registerConsumer(consumerId, { sessionId: sid });
+        this.registerConsumer(consumerId, { sessionId, workspace });
         return [];
       }
     }
     const from = Number.isInteger(entry.lastSeq) ? entry.lastSeq : state.revision;
     const titles = new Map((state.briefs || []).map((b) => [b.id, b.title]));
     let events;
-    if (sid) {
-      const binding = state.sessions && state.sessions[sid];
+    if (scope.level !== 'global') {
       const targetBriefId = briefId || (binding ? binding.briefId : null);
       events = !targetBriefId
         ? []
         : (state.events || [])
-            .filter(
-              (ev) =>
-                ev &&
-                Number.isInteger(ev.seq) &&
-                ev.seq > from &&
-                ev.briefId === targetBriefId &&
-                (!ev.sessionId || ev.sessionId === sid)
-            )
+            .filter((ev) => {
+              if (!ev || !Number.isInteger(ev.seq) || ev.seq <= from) return false;
+              if (ev.briefId !== targetBriefId) return false;
+              if (scope.level === 'session') return !ev.sessionId || ev.sessionId === scope.sessionId;
+              return !ev.workspace || ev.workspace === scope.workspace;
+            })
             .map((ev) => ({
               ...ev,
               foreign: false,
@@ -639,7 +674,7 @@ export class BriefStore {
             }));
     } else {
       const currentId = briefId || state.activeBriefId;
-      // 无 sessionId 时保留旧的跨 brief 投递 + 《标题》标注行为。
+      // 无 sessionId/workspace 时保留旧的跨 brief 投递 + 《标题》标注行为。
       events = (state.events || [])
         .filter((ev) => ev && Number.isInteger(ev.seq) && ev.seq > from)
         .map((ev) => ({
@@ -663,20 +698,27 @@ export class BriefStore {
     return list;
   }
 
-  getSnapshot({ sessionId = null } = {}) {
+  getSnapshot({ sessionId = null, workspace = null, host = null, strictSession = false } = {}) {
     const state = this.getState();
-    const sid = normalizeSessionId(sessionId);
-    const { brief: rawBrief, binding, unbound } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const scope = normalizeScope({ sessionId, workspace, host });
+    const scoped = scope.level !== 'global';
+    const { brief: rawBrief, binding, unbound } =
+      strictSession && !scoped
+        ? { brief: null, binding: null, unbound: true }
+        : resolveSessionBrief(state, scope, { autoCreate: false });
     const stopDoing = this.getStopDoing();
     const activeGuardrails = stopDoing.filter((item) => item.status === 'active');
-    const briefsList = this.listBriefs({ sessionId: sid });
+    const briefsList = this.listBriefs({ sessionId: scope.sessionId, workspace: scope.workspace, strictSession });
 
     if (unbound || !rawBrief) {
       const latest = briefsList[0] || null;
       return {
         brief: null,
         unbound: true,
-        sessionId: sid,
+        scopeLevel: scope.level,
+        ...(strictSession && !scoped ? { needsSessionBind: true } : {}),
+        sessionId: scope.sessionId,
+        ...(scope.workspace ? { workspace: scope.workspace } : {}),
         suggestedBrief: latest ? { id: latest.id, title: latest.title, summary: latest.summary, updatedAt: latest.updatedAt } : null,
         briefs: briefsList,
         activeBriefId: null,
@@ -700,13 +742,15 @@ export class BriefStore {
       };
     }
 
-    const effectiveStatus = sid ? (binding && binding.attached ? 'attached' : 'draft') : (rawBrief.status || 'draft');
-    const brief = sid ? { ...rawBrief, status: effectiveStatus } : rawBrief;
+    const effectiveStatus = scoped ? (binding && binding.attached ? 'attached' : 'draft') : (rawBrief.status || 'draft');
+    const brief = scoped ? { ...rawBrief, status: effectiveStatus } : rawBrief;
     const commits = brief.commits || [];
     return {
       brief,
       unbound: false,
-      ...(sid ? { sessionId: sid } : {}),
+      scopeLevel: scope.level,
+      ...(scope.sessionId ? { sessionId: scope.sessionId } : {}),
+      ...(scope.workspace ? { workspace: scope.workspace } : {}),
       briefs: briefsList,
       activeBriefId: brief.id,
       stopDoing,
@@ -733,9 +777,9 @@ export class BriefStore {
    * Primary v3/v4 write API: append one or more semantic commits (established / assumed / killed / turn).
    */
   recordDelta(input = {}) {
-    const sid = normalizeSessionId(input.sessionId);
+    const scope = normalizeScope(input);
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: true, input: { title: input.title } });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: true, input: { title: input.title } });
     const batch = Array.isArray(input.items) && input.items.length
       ? input.items
       : (input.text ? [input] : []);
@@ -763,18 +807,18 @@ export class BriefStore {
       brief.commits.push(nc);
     }
 
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
   /**
    * Inline triage on an existing commit: confirm (assumed -> established), kill, restore, or delete.
    */
-  triageCommit({ id, action, reason = '', shift = '', origin = 'agent', sessionId = null }) {
-    const sid = normalizeSessionId(sessionId);
+  triageCommit({ id, action, reason = '', shift = '', origin = 'agent', sessionId = null, workspace = null, host = null }) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief) throw new Error('No Brief is currently bound to this session.');
     const target = (brief.commits || []).find((c) => c.id === id);
     if (!target) throw new Error(`Commit "${id}" not found.`);
@@ -801,21 +845,21 @@ export class BriefStore {
     }
 
     if (origin === 'human') {
-      recordHumanEvent(state, brief, { action, text: target.text, reason: target.reason || reason, sessionId: sid });
+      recordHumanEvent(state, brief, { action, text: target.text, reason: target.reason || reason, scope });
     }
 
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
   /**
    * Flexible upsert: updates title/openQuestion/commits, and remains compatible with legacy fields.
    */
   upsertBrief(input = {}) {
-    const sid = normalizeSessionId(input.sessionId);
+    const scope = normalizeScope(input);
     this.transact((state) => {
-    const { brief: cur } = resolveSessionBrief(state, sid, { autoCreate: true, input });
+    const { brief: cur } = resolveSessionBrief(state, scope, { autoCreate: true, input });
     const base = input.reset ? blankBrief(input) : { ...cur, commits: [...(cur.commits || [])] };
 
     if (typeof input.title === 'string' && input.title.trim()) base.title = input.title.trim();
@@ -880,17 +924,17 @@ export class BriefStore {
       };
     }
 
-    putBrief(state, base, sid);
+    putBrief(state, base, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  resolveQuestion(answer, { origin = 'agent', sessionId = null } = {}) {
+  resolveQuestion(answer, { origin = 'agent', sessionId = null, workspace = null, host = null } = {}) {
     const val = String(answer || '').trim();
     if (!val) throw new Error('Answer cannot be empty.');
-    const sid = normalizeSessionId(sessionId);
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief || !brief.openQuestion || brief.openQuestion.status !== 'open') {
       throw new Error('No open decision to resolve. Use brief_record_delta to record a new decision instead.');
     }
@@ -903,19 +947,19 @@ export class BriefStore {
       text: `${qText} → ${val}`,
     }));
     if (origin === 'human') {
-      recordHumanEvent(state, brief, { action: 'resolve_question', text: `${qText} → ${val}`, sessionId: sid });
+      recordHumanEvent(state, brief, { action: 'resolve_question', text: `${qText} → ${val}`, scope });
     }
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  proposeDiff({ commitId, target, assumptionId, newValue, reason, sessionId = null }) {
-    const sid = normalizeSessionId(sessionId);
+  proposeDiff({ commitId, target, assumptionId, newValue, reason, sessionId = null, workspace = null, host = null }) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
     const next = String(newValue || '').trim();
     if (!next) throw new Error('newValue is required.');
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief) throw new Error('No Brief is currently bound to this session.');
     if (brief.pendingDiff) {
       throw new Error('A diff is already pending. Apply or discard it before proposing another change.');
@@ -951,15 +995,15 @@ export class BriefStore {
       reason: reason ? String(reason).trim() : '',
       createdAt: new Date().toISOString(),
     };
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  applyDiff({ origin = 'agent', sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  applyDiff({ origin = 'agent', sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief) throw new Error('No Brief is currently bound to this session.');
     const diff = brief.pendingDiff;
     if (!diff) throw new Error('No pending diff to apply.');
@@ -974,32 +1018,32 @@ export class BriefStore {
     brief.lastAppliedDiff = record;
     brief.pendingDiff = null;
     if (origin === 'human') {
-      recordHumanEvent(state, brief, { action: 'apply_diff', text: `${diff.oldValue} → ${diff.newValue}`, sessionId: sid });
+      recordHumanEvent(state, brief, { action: 'apply_diff', text: `${diff.oldValue} → ${diff.newValue}`, scope });
     }
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  discardDiff({ origin = 'agent', sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  discardDiff({ origin = 'agent', sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-      const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+      const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
       if (!brief || !brief.pendingDiff) throw new Error('No pending diff to discard.');
       const discarded = brief.pendingDiff;
       brief.pendingDiff = null;
       if (origin === 'human') {
-        recordHumanEvent(state, brief, { action: 'discard_diff', text: discarded.newValue, sessionId: sid });
+        recordHumanEvent(state, brief, { action: 'discard_diff', text: discarded.newValue, scope });
       }
-      putBrief(state, brief, sid);
+      putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  undoDiff({ sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  undoDiff({ sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: false });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief) throw new Error('No Brief is currently bound to this session.');
     if (brief.pendingDiff) throw new Error('Apply or discard the pending diff first.');
     const diff = brief.lastAppliedDiff;
@@ -1012,28 +1056,23 @@ export class BriefStore {
     }
 
     brief.lastAppliedDiff = null;
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
-  attachBrief({ origin = 'agent', sessionId = null } = {}) {
-    const sid = normalizeSessionId(sessionId);
+  attachBrief({ origin = 'agent', sessionId = null, workspace = null, host = null } = {}) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-      const { brief } = resolveSessionBrief(state, sid, { autoCreate: true });
+      const { brief } = resolveSessionBrief(state, scope, { autoCreate: true });
       if (brief.pendingDiff) {
         throw new Error('Cannot attach while a diff is pending. Apply or discard it first.');
       }
       if (brief.openQuestion && brief.openQuestion.status === 'open') {
         throw new Error(`Cannot attach while blocking question is open: "${brief.openQuestion.text}"`);
       }
-      if (sid) {
-        if (!state.sessions || typeof state.sessions !== 'object') state.sessions = {};
-        state.sessions[sid] = {
-          briefId: brief.id,
-          attached: true,
-          updatedAt: new Date().toISOString(),
-        };
+      if (scope.level !== 'global') {
+        writeScopeEntry(state, scope, brief.id, { attached: true, updatedAt: new Date().toISOString() });
       } else {
         state.briefs.forEach((b) => {
           if (b.id !== brief.id && b.status === 'attached') b.status = 'draft';
@@ -1042,11 +1081,11 @@ export class BriefStore {
       }
       brief.attachedAt = brief.attachedAt || new Date().toISOString();
       if (origin === 'human') {
-        recordHumanEvent(state, brief, { action: 'attach', text: brief.title, forceNotify: true, sessionId: sid });
+        recordHumanEvent(state, brief, { action: 'attach', text: brief.title, forceNotify: true, scope });
       }
-      putBrief(state, brief, sid);
+      putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
   addStopDoing({ title, why = '', when = 'Any project', source = 'User' }) {
@@ -1079,10 +1118,10 @@ export class BriefStore {
     return this.getSnapshot();
   }
 
-  overrideGuardrail({ id, reason, restore = false, origin = 'agent', sessionId = null }) {
-    const sid = normalizeSessionId(sessionId);
+  overrideGuardrail({ id, reason, restore = false, origin = 'agent', sessionId = null, workspace = null, host = null }) {
+    const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
-    const { brief } = resolveSessionBrief(state, sid, { autoCreate: true });
+    const { brief } = resolveSessionBrief(state, scope, { autoCreate: true });
     brief.overrides = brief.overrides || {};
     let eventText = id;
     let eventReason = '';
@@ -1108,30 +1147,30 @@ export class BriefStore {
         action: restore ? 'restore_rule' : 'override_rule',
         text: eventText,
         reason: eventReason,
-        sessionId: sid,
+        scope,
       });
     }
-    putBrief(state, brief, sid);
+    putBrief(state, brief, scope);
     });
-    return this.getSnapshot({ sessionId: sid });
+    return this.getSnapshot(scope);
   }
 
   /**
    * Generate a clean, shareable Markdown document for the active (or specified) Brief,
    * and optionally write it directly to disk (~/Downloads by default, fallback to dataDir/exports).
    */
-  exportMarkdown(briefId = null, { save = true, outputDir = null, lang = null, sessionId = null } = {}) {
+  exportMarkdown(briefId = null, { save = true, outputDir = null, lang = null, sessionId = null, workspace = null, host = null } = {}) {
     const state = this.getState();
-    const sid = normalizeSessionId(sessionId);
+    const scope = normalizeScope({ sessionId, workspace, host });
     let brief = null;
     let effectiveAttached = false;
     if (briefId) {
       brief = state.briefs.find((b) => b.id === briefId);
-      effectiveAttached = isEffectiveAttached(state, brief, sid);
+      effectiveAttached = isEffectiveAttached(state, brief, scope);
     } else {
-      const resolved = resolveSessionBrief(state, sid, { autoCreate: false });
+      const resolved = resolveSessionBrief(state, scope, { autoCreate: false });
       brief = resolved.brief;
-      effectiveAttached = isEffectiveAttached(state, brief, sid);
+      effectiveAttached = isEffectiveAttached(state, brief, scope);
     }
     if (!brief) throw new Error(briefId ? `Brief "${briefId}" not found.` : 'No Brief is currently bound to this session.');
 

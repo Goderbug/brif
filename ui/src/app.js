@@ -252,6 +252,7 @@ let toastTimer = null;
 let syncHint = '';
 let syncHintTimer = null;
 let lastFingerprint = '';
+let activeSessionId = null;
 let polling = false;
 let busy = false;
 let caps = {};
@@ -311,6 +312,9 @@ function setSnapshotFromResult(result) {
   }
   if (result?.structuredContent && ('brief' in result.structuredContent)) {
     snapshot = result.structuredContent;
+    if (typeof snapshot.sessionId === 'string' && snapshot.sessionId.trim()) {
+      activeSessionId = snapshot.sessionId.trim();
+    }
     lastFingerprint = stateFingerprint(snapshot);
     errorText = '';
     render();
@@ -328,12 +332,19 @@ async function syncAttachedContextIfNeeded() {
   } catch {}
 }
 
+function withSessionArgs(args = {}) {
+  if (activeSessionId && !args.sessionId) {
+    return { ...args, sessionId: activeSessionId };
+  }
+  return args;
+}
+
 async function runTool(name, args = {}) {
   busy = true;
   errorText = '';
   render();
   try {
-    const res = await app.callServerTool({ name, arguments: args });
+    const res = await app.callServerTool({ name, arguments: withSessionArgs(args) });
     const ok = setSnapshotFromResult(res);
     if (ok && name !== 'brief_get_state' && name !== 'brief_open' && name !== 'brief_detach') {
       await syncAttachedContextIfNeeded();
@@ -759,6 +770,27 @@ function render() {
 }
 
 async function doAttach() {
+  // If opened manually from "+" menu before any agent tool call bound this conversation,
+  // route through sendMessage so Antigravity's PreToolUse hook injects the real conversationId
+  // and ontoolresult latches activeSessionId (preventing half-isolation).
+  if (!activeSessionId && caps?.message) {
+    try {
+      const target = snapshot?.brief;
+      const text = target && (target.commits || []).length > 0
+        ? (lang === 'en'
+          ? `Bind and attach Brief "${target.title}" (id: ${target.id}) to this conversation using brief_select and brief_attach.`
+          : `请使用 brief_select 和 brief_attach 将 Brief「${target.title}」（id: ${target.id}）绑定并应用到当前对话。`)
+        : (lang === 'en'
+          ? 'Create and attach a fresh Brief for this conversation using brief_attach.'
+          : '请使用 brief_attach 为当前对话创建并应用一个专属 Brief。');
+      const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+      if (!sent?.isError) {
+        showAttachWarn = false;
+        showToast(t('toastAttached'));
+        return;
+      }
+    } catch {}
+  }
   const ok = await runTool('brief_attach', { origin: 'human' });
   if (ok && snapshot) {
     showAttachWarn = false;
@@ -772,7 +804,7 @@ async function doAttach() {
 
 async function doExportMd() {
   try {
-    const res = await app.callServerTool({ name: 'brief_export_md', arguments: { save: true, lang } });
+    const res = await app.callServerTool({ name: 'brief_export_md', arguments: withSessionArgs({ save: true, lang }) });
     const data = res?.structuredContent;
     const md = data?.markdown || res?.content?.[0]?.text || '';
     const filename = data?.filename || `${snapshot?.brief?.title || 'brief'}.md`;
@@ -830,10 +862,27 @@ root.addEventListener('click', async (e) => {
     return;
   }
   if (btn.dataset.selectBrief) {
+    const pickedId = btn.dataset.selectBrief;
+    const picked = (snapshot?.briefs || []).find((b) => b.id === pickedId);
     menuOpen = false;
     showAttachWarn = false;
     overridingId = null;
-    await runTool('brief_select', { id: btn.dataset.selectBrief });
+    // In strict session mode opened via "+" before any agent call, bind this conversation
+    // to the chosen Brief through sendMessage so PreToolUse injects the real conversationId.
+    if (!activeSessionId && caps?.message) {
+      try {
+        const title = picked?.title || pickedId;
+        const text = lang === 'en'
+          ? `Bind and continue existing Brief "${title}" (id: ${pickedId}) in this conversation using brief_select.`
+          : `请使用 brief_select 将已有 Brief「${title}」（id: ${pickedId}）绑定到当前对话并续接记录。`;
+        const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
+        if (!sent?.isError) {
+          render();
+          return;
+        }
+      } catch {}
+    }
+    await runTool('brief_select', { id: pickedId });
     return;
   }
   if (btn.dataset.renameBrief) {
@@ -996,7 +1045,7 @@ async function pollLatestState() {
   }
   polling = true;
   try {
-    const res = await app.callServerTool({ name: 'brief_get_state', arguments: {} });
+    const res = await app.callServerTool({ name: 'brief_get_state', arguments: withSessionArgs({}) });
     const next = res?.structuredContent;
     if (next && 'brief' in next) {
       const fp = stateFingerprint(next);
