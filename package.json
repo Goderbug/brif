@@ -1,6 +1,6 @@
 {
   "name": "brif-mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Compound your clarity. An append-only decision log & auditable rules side pane for AI coding sessions (MCP App).",
   "type": "module",
   "license": "MIT",
@@ -28,7 +28,9 @@
     "mcp_config.json",
     "README.md",
     "README.zh-CN.md",
-    "LICENSE"
+    "LICENSE",
+    "installer/",
+    "docs/installation.md"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -46,11 +48,15 @@
   ],
   "scripts": {
     "build:ui": "node scripts/build-ui.mjs",
-    "test": "node test/server.test.mjs && node test/events.test.mjs && node test/sessions.test.mjs && node test/hooks.test.mjs",
-    "prepublishOnly": "npm run build:ui && npm test"
+    "test": "node test/server.test.mjs && node test/events.test.mjs && node test/sessions.test.mjs && node test/hooks.test.mjs && node test/codex-hook.test.mjs && node test/host-parity.test.mjs && node test/adapter.test.mjs && node test/panel.test.mjs",
+    "prepublishOnly": "npm test",
+    "prepack": "npm run build:ui",
+    "test:codex": "node test/release.test.mjs",
+    "release:check": "node scripts/release-check.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^1.0.0",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0"
   }
 }

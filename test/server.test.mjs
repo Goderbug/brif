@@ -10,8 +10,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BIN = path.resolve(__dirname, '..', 'bin', 'brief-card-server');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-card-mcp-test-'));
 
-function startClient(dataDir) {
-  const proc = spawn('bash', [BIN, `--data_dir=${dataDir}`], { stdio: ['pipe', 'pipe', 'pipe'] });
+function startClient(dataDir, ...args) {
+  const proc = spawn('bash', [BIN, `--data_dir=${dataDir}`, ...args], { stdio: ['pipe', 'pipe', 'pipe'] });
   const rl = readline.createInterface({ input: proc.stdout });
   const pending = new Map();
   let nextId = 1;
@@ -62,6 +62,49 @@ async function main() {
     assert.equal(openTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
     assert.ok(tList.result.tools.some((t) => t.name === 'brief_record_delta'));
     assert.ok(tList.result.tools.some((t) => t.name === 'brief_export_md'));
+
+    assert.equal(openTool._meta['openai/ui'], undefined);
+    const codex = startClient(path.join(tmpDir, 'codex'), '--host=codex', '--workspace=/shared');
+    try {
+      const { result: { tools } } = await codex.rpc('tools/list');
+      const pane = tools.find(t => t.name === 'brief_open');
+      assert.match(pane._meta.ui.resourceUri, /^ui:\/\/brief-card\/app-[a-f0-9]{12}\.html$/);
+      for (const uri of [pane._meta.ui.resourceUri, 'ui://brief-card/app.html']) {
+        const read = await codex.rpc('resources/read', { uri });
+        assert.equal(read.result.contents[0].uri, uri);
+      }
+      assert.equal(pane._meta['openai/ui'].preferredModelDisplayMode, 'fullscreen');
+      assert.deepEqual(pane._meta['openai/ui'].entrypoints, [{ type: 'thread' }]);
+      assert.equal(pane._meta['com.google.antigravity/ui'], undefined);
+      const openedFromTab = await codex.rpc('tools/call', { name: 'brief_open', arguments: {} });
+      assert.ok(openedFromTab.result.structuredContent);
+      assert.equal(openedFromTab.result.structuredContent.unbound, true);
+      const panel = async (threadId, name, args = {}) => {
+        const { result } = await codex.rpc('tools/call', { name, arguments: args, _meta: { threadId } });
+        assert.ok(!result.isError, result.content[0].text);
+        assert.equal(result.structuredContent.sessionId, threadId);
+        return result.structuredContent;
+      };
+      const first = await panel('A', 'brief_record_delta', { type: 'established', text: 'From A' });
+      await panel('A', 'brief_attach');
+      assert.equal((await panel('B', 'brief_get_state')).unbound, true);
+      const second = await panel('B', 'brief_create', { title: 'Another draft' });
+      await panel('B', 'brief_attach');
+      const picked = await panel('B', 'brief_select', { id: first.brief.id, origin: 'human', sessionId: 'A' });
+      assert.equal(picked.brief.commits[0].text, 'From A');
+      assert.equal(picked.brief.status, 'draft');
+      assert.equal((await panel('A', 'brief_open')).brief.status, 'attached');
+      await panel('B', 'brief_attach');
+      await panel('B', 'brief_record_delta', { type: 'established', text: 'From B' });
+      assert.deepEqual((await panel('A', 'brief_get_state')).brief.commits.map(c => c.text), ['From A', 'From B']);
+      await panel('B', 'brief_detach');
+      assert.equal((await panel('A', 'brief_open')).brief.status, 'attached');
+      assert.equal((await panel('B', 'brief_select', { id: second.brief.id })).brief.commits.length, 0);
+      assert.equal((await panel('A', 'brief_get_state')).brief.id, first.brief.id);
+      assert.deepEqual(tools.filter(t => t._meta?.['openai/ui']).map(t => t.name), ['brief_open']);
+    } finally {
+      await codex.close();
+    }
 
     // 4. Open clean blank state
     const opened = await c1.rpc('tools/call', { name: 'brief_open', arguments: {} });
@@ -300,7 +343,7 @@ async function main() {
   }
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
-  console.log('ALL 14 BRIEF CARD V0.3.0 MCP SERVER TESTS PASSED!');
+  console.log('PASS MCP server suite including Codex thread relay');
 }
 
 main().catch((err) => {

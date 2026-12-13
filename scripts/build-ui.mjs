@@ -11,6 +11,7 @@ const OUT_PATH = path.join(ROOT, 'ui', 'dist', 'app.html');
 
 const bundled = await esbuild.build({
   entryPoints: [JS_PATH],
+  define: { __BRIF_VERSION__: JSON.stringify(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version) },
   bundle: true,
   format: 'iife',
   target: 'es2022',

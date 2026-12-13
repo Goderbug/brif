@@ -59,12 +59,14 @@ export function formatAttachedBriefSummary(snapshot, humanEvents = []) {
   if (brief && brief.status === 'attached') {
     const commits = brief.commits || [];
     const established = commits.filter((c) => c.type === 'established' && !c.supersededBy);
+    const turns = commits.filter((c) => c.type === 'turn' && !c.supersededBy);
     const assumed = commits.filter((c) => c.type === 'assumed' && !c.supersededBy);
     const killed = commits.filter((c) => c.type === 'killed');
     const overrides = brief.overrides || {};
     const activeRules = (snapshot.activeGuardrails || []).filter((r) => !overrides[r.id]);
 
     const lines = [`[brif ACTIVE BRIEF for this session: ${brief.title}]`];
+    if (turns.length) lines.push('Latest direction: ' + turns.at(-1).text);
     if (established.length) {
       lines.push('Confirmed:');
       for (const c of established) lines.push(`- ${c.text}`);
@@ -101,6 +103,7 @@ export function buildTurnContext({
   sessionId = null,
   workspace = null,
   consumerId = 'brif-bridge',
+  force = false,
   stateFileName = '.brif-bridge-state.json',
 } = {}) {
   const sid = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim() : null;
@@ -124,7 +127,7 @@ export function buildTurnContext({
 
   const brief = snapshot.brief;
   const briefId = brief ? brief.id : null;
-  const humanEvents = briefId
+  const humanEvents = briefId && (prev || brief.status === 'attached')
     ? store.consumeEvents(consumerId, { briefId, sessionId: sid, workspace: ws })
     : [];
 
@@ -137,6 +140,7 @@ export function buildTurnContext({
       const msg = formatEventSummary(humanEvents);
       if (msg) return { shouldInject: true, text: msg, reason: 'detached' };
     }
+    if (prev) return { shouldInject: true, text: '[brif inactive] Stop automatic capture.', reason: 'detached' };
     return { shouldInject: false, text: '', reason: brief ? 'draft' : 'unbound' };
   }
 
@@ -144,7 +148,7 @@ export function buildTurnContext({
   const overridesFp = Object.keys(brief.overrides || {}).sort().join(',');
   const fingerprint = `${brief.id}:${brief.revision}:${guardrailsFp}:${overridesFp}`;
 
-  if (prev === fingerprint && humanEvents.length === 0) {
+  if (!force && prev === fingerprint && humanEvents.length === 0) {
     return { shouldInject: false, text: '', reason: 'unchanged' };
   }
 
@@ -156,6 +160,7 @@ export function buildTurnContext({
 
   return {
     shouldInject: true,
+    briefId,
     text: summary,
     reason: prev ? 'updated' : 'attached',
   };

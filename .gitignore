@@ -2,3 +2,4 @@ node_modules/
 .data/
 *.tgz
 .DS_Store
+/release/

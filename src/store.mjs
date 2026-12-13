@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { withFileLock } from './file-lock.mjs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -210,6 +211,14 @@ function isEffectiveAttached(state, brief, rawScope = null) {
   return brief.status === 'attached';
 }
 
+function checkAttachment(state, scope, expectedBriefId) {
+  if (expectedBriefId === undefined) return;
+  const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
+  if (!brief || brief.id !== expectedBriefId || !isEffectiveAttached(state, brief, scope)) {
+    throw new Error('STALE_BINDING: Brief switched or paused. Refresh before recording.');
+  }
+}
+
 /**
  * Stage one model-facing receipt into the state being mutated.
  * Pure with respect to storage: the caller commits state exactly once via transact().
@@ -385,14 +394,14 @@ function atomicWriteJson(filePath, data) {
 }
 
 function readJsonOr(filePath, fallbackFn) {
-  try {
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    }
-  } catch {}
-  const initial = fallbackFn();
-  atomicWriteJson(filePath, initial);
-  return initial;
+  const read = () => JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (fs.existsSync(filePath)) return read();
+  return withFileLock(filePath, () => {
+    if (fs.existsSync(filePath)) return read();
+    const initial = fallbackFn();
+    atomicWriteJson(filePath, initial);
+    return initial;
+  });
 }
 
 export class BriefStore {
@@ -406,6 +415,12 @@ export class BriefStore {
 
   getState() {
     const raw = readJsonOr(this.briefPath, defaultState);
+    if (raw?.version === STATE_VERSION) return this.decodeState(raw);
+    return withFileLock(this.briefPath, () => this.decodeState(readJsonOr(this.briefPath, defaultState)));
+  }
+
+  decodeState(raw) {
+    if (raw?.version > STATE_VERSION) throw Error('Newer Brief data version. Update Brif before opening.');
     if (raw && (raw.version === 3 || raw.version === STATE_VERSION) && Array.isArray(raw.briefs) && raw.briefs.length) {
       if (!raw.briefs.some((b) => b.id === raw.activeBriefId)) {
         raw.activeBriefId = raw.briefs[0].id;
@@ -438,9 +453,7 @@ export class BriefStore {
       atomicWriteJson(this.briefPath, migrated);
       return migrated;
     }
-    const fresh = defaultState();
-    atomicWriteJson(this.briefPath, fresh);
-    return fresh;
+    throw new Error('Invalid Brief data. Original file left unchanged: ' + this.briefPath);
   }
 
   saveState(state) {
@@ -485,20 +498,22 @@ export class BriefStore {
    * never on the stale in-memory object.
    */
   transact(mutate) {
-    for (let attempt = 1; attempt <= CAS_ATTEMPTS; attempt += 1) {
-      const state = this.getState();
-      const stamp = this.fileStamp();
-      const result = mutate(state);
-      if (this.fileStamp() !== stamp) {
-        if (attempt === CAS_ATTEMPTS) {
-          throw new Error(`Concurrent modification detected after ${CAS_ATTEMPTS} attempts; nothing was written.`);
+    return withFileLock(this.briefPath, () => {
+      for (let attempt = 1; attempt <= CAS_ATTEMPTS; attempt += 1) {
+        const state = this.getState();
+        const stamp = this.fileStamp();
+        const result = mutate(state);
+        if (this.fileStamp() !== stamp) {
+          if (attempt === CAS_ATTEMPTS) {
+            throw new Error(`Concurrent modification detected after ${CAS_ATTEMPTS} attempts; nothing was written.`);
+          }
+          continue;
         }
-        continue;
+        this.saveState(state);
+        return result;
       }
-      this.saveState(state);
-      return result;
-    }
-    return undefined;
+      return undefined;
+    });
   }
 
   listBriefs({ sessionId = null, workspace = null, strictSession = false } = {}) {
@@ -593,7 +608,7 @@ export class BriefStore {
 
   getConsumers() {
     const raw = readJsonOr(this.consumersPath, () => ({ version: 1, consumers: {} }));
-    if (!raw || typeof raw !== 'object') return { version: 1, consumers: {} };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('Invalid consumer registry.');
     if (!raw.consumers || typeof raw.consumers !== 'object') raw.consumers = {};
     return raw;
   }
@@ -605,25 +620,27 @@ export class BriefStore {
 
   /** Register a consumer once; a new one starts at the current revision so history is not replayed. */
   registerConsumer(consumerId, { label = '', sessionId = null, workspace = null } = {}) {
-    if (!consumerId) return null;
-    const scope = normalizeScope({ sessionId, workspace });
-    const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
-    const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
-    const doc = this.getConsumers();
-    if (doc.consumers[cursorKey]) return doc.consumers[cursorKey];
-    const state = this.getState();
-    const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
-    const initialSeq = baseEntry && Number.isInteger(baseEntry.lastSeq)
-      ? baseEntry.lastSeq
-      : (Number.isInteger(state.revision) ? state.revision : 0);
-    const entry = {
-      label: label || cursorKey,
-      lastSeq: initialSeq,
-      createdAt: new Date().toISOString(),
-    };
-    doc.consumers[cursorKey] = entry;
-    this.saveConsumers(doc);
-    return entry;
+    return withFileLock(this.consumersPath, () => {
+      if (!consumerId) return null;
+      const scope = normalizeScope({ sessionId, workspace });
+      const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
+      const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
+      const doc = this.getConsumers();
+      if (doc.consumers[cursorKey]) return doc.consumers[cursorKey];
+      const state = this.getState();
+      const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
+      const initialSeq = baseEntry && Number.isInteger(baseEntry.lastSeq)
+        ? baseEntry.lastSeq
+        : (Number.isInteger(state.revision) ? state.revision : 0);
+      const entry = {
+        label: label || cursorKey,
+        lastSeq: initialSeq,
+        createdAt: new Date().toISOString(),
+      };
+      doc.consumers[cursorKey] = entry;
+      this.saveConsumers(doc);
+      return entry;
+    });
   }
 
   /**
@@ -632,65 +649,68 @@ export class BriefStore {
    * When sessionId (L3) or workspace (L2) is provided, cursors and event delivery are scoped to that binding's Brief.
    */
   consumeEvents(consumerId, { briefId = null, sessionId = null, workspace = null } = {}) {
-    if (!consumerId) return [];
-    const state = this.getState();
-    const { scope, binding } = getScopeEntry(state, { sessionId, workspace });
-    const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
-    const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
-    const doc = this.getConsumers();
-    let entry = doc.consumers[cursorKey];
-    if (!entry) {
-      const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
-      if (baseEntry && Number.isInteger(baseEntry.lastSeq)) {
-        entry = {
-          label: cursorKey,
-          lastSeq: baseEntry.lastSeq,
-          createdAt: new Date().toISOString(),
-        };
-        doc.consumers[cursorKey] = entry;
-      } else {
-        this.registerConsumer(consumerId, { sessionId, workspace });
-        return [];
+    return withFileLock(this.consumersPath, () => {
+      if (!consumerId) return [];
+      const state = this.getState();
+      const { scope, binding } = getScopeEntry(state, { sessionId, workspace });
+      const scopeSuffix = scope.level === 'session' ? scope.key : (scope.level === 'workspace' ? `ws:${scope.key}` : null);
+      const cursorKey = scopeSuffix ? `${consumerId}::${scopeSuffix}` : consumerId;
+      const doc = this.getConsumers();
+      let entry = doc.consumers[cursorKey];
+      if (!entry) {
+        const baseEntry = scopeSuffix ? doc.consumers[consumerId] : null;
+        if (baseEntry && Number.isInteger(baseEntry.lastSeq)) {
+          entry = {
+            label: cursorKey,
+            lastSeq: baseEntry.lastSeq,
+            createdAt: new Date().toISOString(),
+          };
+          doc.consumers[cursorKey] = entry;
+        } else {
+          this.registerConsumer(consumerId, { sessionId, workspace });
+          return [];
+        }
       }
-    }
-    const from = Number.isInteger(entry.lastSeq) ? entry.lastSeq : state.revision;
-    const titles = new Map((state.briefs || []).map((b) => [b.id, b.title]));
-    let events;
-    if (scope.level !== 'global') {
-      const targetBriefId = briefId || (binding ? binding.briefId : null);
-      events = !targetBriefId
-        ? []
-        : (state.events || [])
-            .filter((ev) => {
-              if (!ev || !Number.isInteger(ev.seq) || ev.seq <= from) return false;
-              if (ev.briefId !== targetBriefId) return false;
-              if (scope.level === 'session') return !ev.sessionId || ev.sessionId === scope.sessionId;
-              return !ev.workspace || ev.workspace === scope.workspace;
-            })
-            .map((ev) => ({
-              ...ev,
-              foreign: false,
-              briefTitle: titles.get(ev.briefId) || '',
-            }));
-    } else {
-      const currentId = briefId || state.activeBriefId;
-      // 无 sessionId/workspace 时保留旧的跨 brief 投递 + 《标题》标注行为。
-      events = (state.events || [])
-        .filter((ev) => ev && Number.isInteger(ev.seq) && ev.seq > from)
-        .map((ev) => ({
-          ...ev,
-          foreign: Boolean(ev.briefId && currentId && ev.briefId !== currentId),
-          briefTitle: titles.get(ev.briefId) || '',
-        }));
-    }
-    doc.consumers[cursorKey].lastSeq = Number.isInteger(state.revision) ? state.revision : from;
-    this.saveConsumers(doc);
-    return events;
+      const from = Number.isInteger(entry.lastSeq) ? entry.lastSeq : state.revision;
+      const titles = new Map((state.briefs || []).map((b) => [b.id, b.title]));
+      let events;
+      if (scope.level !== 'global') {
+        const targetBriefId = briefId || (binding ? binding.briefId : null);
+        events = !targetBriefId
+          ? []
+          : (state.events || [])
+              .filter((ev) => {
+                if (!ev || !Number.isInteger(ev.seq) || ev.seq <= from) return false;
+                if (ev.briefId !== targetBriefId) return false;
+                if (scope.level === 'session') return !ev.sessionId || ev.sessionId === scope.sessionId;
+                return !ev.workspace || ev.workspace === scope.workspace;
+              })
+              .map((ev) => ({
+                ...ev,
+                foreign: false,
+                briefTitle: titles.get(ev.briefId) || '',
+              }));
+      } else {
+        const currentId = briefId || state.activeBriefId;
+        // 无 sessionId/workspace 时保留旧的跨 brief 投递 + 《标题》标注行为。
+        events = (state.events || [])
+          .filter((ev) => ev && Number.isInteger(ev.seq) && ev.seq > from)
+          .map((ev) => ({
+            ...ev,
+            foreign: Boolean(ev.briefId && currentId && ev.briefId !== currentId),
+            briefTitle: titles.get(ev.briefId) || '',
+          }));
+      }
+      doc.consumers[cursorKey].lastSeq = Number.isInteger(state.revision) ? state.revision : from;
+      this.saveConsumers(doc);
+      return events;
+    });
   }
 
   getStopDoing() {
     const list = readJsonOr(this.stopPath, defaultStopDoing);
-    return Array.isArray(list) ? list : defaultStopDoing();
+    if (!Array.isArray(list)) throw Error('Invalid Stop Doing data. Original file left unchanged.');
+    return list;
   }
 
   saveStopDoing(list) {
@@ -779,6 +799,7 @@ export class BriefStore {
   recordDelta(input = {}) {
     const scope = normalizeScope(input);
     this.transact((state) => {
+    checkAttachment(state, scope, input.expectedBriefId);
     const { brief } = resolveSessionBrief(state, scope, { autoCreate: true, input: { title: input.title } });
     const batch = Array.isArray(input.items) && input.items.length
       ? input.items
@@ -815,9 +836,10 @@ export class BriefStore {
   /**
    * Inline triage on an existing commit: confirm (assumed -> established), kill, restore, or delete.
    */
-  triageCommit({ id, action, reason = '', shift = '', origin = 'agent', sessionId = null, workspace = null, host = null }) {
+  triageCommit({ id, action, expectedBriefId, reason = '', shift = '', origin = 'agent', sessionId = null, workspace = null, host = null }) {
     const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
+    checkAttachment(state, scope, expectedBriefId);
     const { brief } = resolveSessionBrief(state, scope, { autoCreate: false });
     if (!brief) throw new Error('No Brief is currently bound to this session.');
     const target = (brief.commits || []).find((c) => c.id === id);
@@ -1089,33 +1111,37 @@ export class BriefStore {
   }
 
   addStopDoing({ title, why = '', when = 'Any project', source = 'User' }) {
-    const cleanTitle = String(title || '').trim();
-    if (!cleanTitle) throw new Error('Stop Doing title is required.');
-    const list = this.getStopDoing();
-    const item = {
-      id: `sd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      title: cleanTitle,
-      why: String(why || '').trim(),
-      when: String(when || 'Any project').trim(),
-      source: String(source || 'User').trim(),
-      createdAt: new Date().toISOString(),
-      status: 'active',
-    };
-    list.unshift(item);
-    this.saveStopDoing(list);
-    return this.getSnapshot();
+    return withFileLock(this.stopPath, () => {
+      const cleanTitle = String(title || '').trim();
+      if (!cleanTitle) throw new Error('Stop Doing title is required.');
+      const list = this.getStopDoing();
+      const item = {
+        id: `sd-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        title: cleanTitle,
+        why: String(why || '').trim(),
+        when: String(when || 'Any project').trim(),
+        source: String(source || 'User').trim(),
+        createdAt: new Date().toISOString(),
+        status: 'active',
+      };
+      list.unshift(item);
+      this.saveStopDoing(list);
+      return this.getSnapshot();
+    });
   }
 
   updateStopDoing({ id, action }) {
-    const list = this.getStopDoing();
-    const idx = list.findIndex((x) => x.id === id);
-    if (idx === -1) throw new Error(`Stop Doing entry "${id}" not found.`);
-    if (action === 'retire') list[idx].status = 'retired';
-    else if (action === 'restore') list[idx].status = 'active';
-    else if (action === 'delete') list.splice(idx, 1);
-    else throw new Error(`Unsupported action "${action}". Use retire, restore, or delete.`);
-    this.saveStopDoing(list);
-    return this.getSnapshot();
+    return withFileLock(this.stopPath, () => {
+      const list = this.getStopDoing();
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx === -1) throw new Error(`Stop Doing entry "${id}" not found.`);
+      if (action === 'retire') list[idx].status = 'retired';
+      else if (action === 'restore') list[idx].status = 'active';
+      else if (action === 'delete') list.splice(idx, 1);
+      else throw new Error(`Unsupported action "${action}". Use retire, restore, or delete.`);
+      this.saveStopDoing(list);
+      return this.getSnapshot();
+    });
   }
 
   overrideGuardrail({ id, reason, restore = false, origin = 'agent', sessionId = null, workspace = null, host = null }) {

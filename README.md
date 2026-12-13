@@ -29,6 +29,18 @@ Long AI coding conversations drift. Ten screens into a session, confirmed decisi
 
 Requires **Node.js >= 20**. Zero runtime dependencies.
 
+### Codex desktop
+
+With Node.js 20+ and a Codex CLI supporting local plugins, unpack the release and run this from the target project. Replace the path with your extracted package.
+
+```bash
+node /path/to/package/bin/brif-mcp.mjs install codex
+```
+
+This registers the user-level local plugin `brif@brif-local` with its MCP server, UI, Skill and two hooks. Review and trust Brif’s `SessionStart` and `UserPromptSubmit` in the Codex CLI with `/hooks`, then reopen the conversation. Until trusted, manual tools remain available but automatic context sync is skipped. It checks discovery in the current project, leaves experimental features unchanged and refuses to overwrite a manual registration. See [diagnostics and migration](docs/installation.md).
+
+Open Brief in the thread panel, choose an existing document from the title menu, then apply it when ready. Two conversations can share a document and pause independently. Without a conversation ID, only the list is available.
+
 ### Antigravity (Recommended — Full Plugin: Side Pane + `/brief` Skill)
 
 Install as an Antigravity plugin to get the **complete experience**: pinned right side pane, `/brief` slash command, automatic semantic continuation across sessions, and persistent Rules:
@@ -84,9 +96,7 @@ Or run directly via `npx` without installing:
 }
 ```
 
-- Hosts supporting **SEP-1865 MCP Apps** render the interactive side-pane UI automatically (Light & Dark, auto `EN / 中文`).
-- Text-only MCP hosts (CLI agents, DSH, Claude Code, Codex, etc.) receive a first-class structured Markdown view with item/rule IDs, plus automatic per-consumer panel-update receipts when multiple hosts share `~/.brif/`.
-- The host-agnostic workflow skill is bundled at `skills/brief/SKILL.md`.
+- MCP Apps hosts can render an interactive view. Placement depends on the host. Text clients receive Markdown.
 - Data is stored locally in `~/.brif/` (pass `--data_dir=/custom/path` or `--consumer_id=my-host` to override).
 - If `npx` fails due to local npm cache permissions (`EPERM`), clone the repo and run directly with Node:
 
@@ -100,6 +110,7 @@ Or run directly via `npx` without installing:
   }
 }
 ```
+
 
 ---
 

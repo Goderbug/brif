@@ -4,7 +4,7 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 
-const app = new App({ name: 'brif', version: '1.3.0' }, {});
+const app = new App({ name: 'brif', version: __BRIF_VERSION__ }, {});
 const root = document.getElementById('app');
 
 const I18N = {
@@ -23,7 +23,7 @@ const I18N = {
     goConfirm: '去确认',
     forceAttach: '仍要应用',
     emptyTitle: '尚未记录任何决定',
-    emptyDesc: '在左侧对话中描述你的想法，已确认的决定、AI 推测与已排除方案会自动同步到这里。',
+    emptyDesc: '从标题菜单选择已有 Brief，或应用到当前对话。写入的决定会显示在这里。',
     legendSettled: '已确认',
     legendAssumed: 'AI 推测',
     legendKilled: '已排除',
@@ -60,8 +60,11 @@ const I18N = {
     menuNew: '新建 Brief',
     titleHint: '点击切换，双击重命名',
     titlePlaceholder: '输入标题…',
-    footMounted: '已在对话生效',
-    footSynced: '已从对话同步',
+    missingSession: '未识别当前对话，写入已暂停。请在对话中重新打开 Brif。',
+    contextFailed: '未能同步对话上下文，请检查连接后重试。',
+    refreshFailed: '暂时无法刷新，显示的是上次读取的内容。',
+    footMounted: '已应用到当前对话',
+    footSynced: '记录已刷新',
     btnAttach: '应用到对话',
     btnDetach: '停止应用',
     btnUndo: '撤销',
@@ -111,7 +114,7 @@ const I18N = {
     goConfirm: 'Review',
     forceAttach: 'Apply anyway',
     emptyTitle: 'No decisions yet',
-    emptyDesc: 'Describe what you are working on in chat. Confirmed decisions, assumptions, and dropped options will appear here.',
+    emptyDesc: 'Choose a saved Brief from the title menu or apply this one to the conversation. Saved decisions appear here.',
     legendSettled: 'Confirmed',
     legendAssumed: 'Assumed',
     legendKilled: 'Dropped',
@@ -148,8 +151,11 @@ const I18N = {
     menuNew: 'New Brief',
     titleHint: 'Click to switch, double-click to rename',
     titlePlaceholder: 'Enter title…',
+    missingSession: 'No conversation ID. Writes paused. Reopen Brif in a conversation.',
+    contextFailed: 'Could not sync conversation context. Check the connection and retry.',
+    refreshFailed: 'Could not refresh. Showing the last known state.',
     footMounted: 'Active in chat',
-    footSynced: 'Synced from chat',
+    footSynced: 'View refreshed',
     btnAttach: 'Apply to chat',
     btnDetach: 'Detach',
     btnUndo: 'Undo',
@@ -247,19 +253,22 @@ let pinnedIds = new Set();
 let showAttachWarn = false;
 let focusId = null;
 let errorText = '';
+let contextWarning = false;
+let refreshWarning = false;
 let toast = null; // { msg, undoAction? }
 let toastTimer = null;
 let syncHint = '';
 let syncHintTimer = null;
 let lastFingerprint = '';
 let activeSessionId = null;
+let snapshotEpoch = 0;
 let polling = false;
 let busy = false;
 let caps = {};
 
 function stateFingerprint(snap) {
   if (!snap || !('brief' in snap)) return '';
-  return JSON.stringify({ b: snap.brief, u: Boolean(snap.unbound), s: snap.stopDoing, l: snap.briefs });
+  return JSON.stringify({ session: snap.sessionId, missing: snap.needsSessionBind, hostScoped: snap.hostScoped, b: snap.brief, u: Boolean(snap.unbound), s: snap.stopDoing, l: snap.briefs });
 }
 
 function flashSyncHint(text) {
@@ -312,9 +321,8 @@ function setSnapshotFromResult(result) {
   }
   if (result?.structuredContent && ('brief' in result.structuredContent)) {
     snapshot = result.structuredContent;
-    if (typeof snapshot.sessionId === 'string' && snapshot.sessionId.trim()) {
-      activeSessionId = snapshot.sessionId.trim();
-    }
+    snapshotEpoch++;
+    activeSessionId = snapshot.sessionId?.trim() || null;
     lastFingerprint = stateFingerprint(snapshot);
     errorText = '';
     render();
@@ -323,30 +331,56 @@ function setSnapshotFromResult(result) {
   return false;
 }
 
-async function syncAttachedContextIfNeeded() {
-  if (!snapshot?.brief || snapshot.brief.status !== 'attached') return;
-  if (!caps?.updateModelContext) return;
-  try {
-    const ctxText = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
-    await app.updateModelContext({ content: [{ type: 'text', text: ctxText }] });
-  } catch {}
+let contextFingerprint = '';
+let contextQueue = Promise.resolve();
+
+function updateContext(text, key) {
+  if (key === contextFingerprint && !contextWarning) return contextQueue;
+  contextFingerprint = key;
+  contextQueue = contextQueue.then(async () => {
+    if (contextFingerprint !== key) return;
+    let failed = false;
+    try {
+      if (!caps?.updateModelContext) throw new Error('Unsupported context update');
+      const result = await app.updateModelContext({ content: [{ type: 'text', text }] });
+      failed = Boolean(result?.isError);
+    } catch {
+      failed = true;
+    }
+    if (contextFingerprint === key && contextWarning !== failed) {
+      contextWarning = failed;
+      render();
+    }
+  });
+  return contextQueue;
+}
+
+function syncAttachedContextIfNeeded() {
+  if (snapshot?.brief?.status !== 'attached') return;
+  const text = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
+  return updateContext(text, JSON.stringify([activeSessionId, text]));
 }
 
 function withSessionArgs(args = {}) {
-  if (activeSessionId && !args.sessionId) {
+  if (activeSessionId && !snapshot?.hostScoped && !args.sessionId) {
     return { ...args, sessionId: activeSessionId };
   }
   return args;
 }
 
 async function runTool(name, args = {}) {
+  snapshotEpoch++;
   busy = true;
   errorText = '';
   render();
   try {
+    const previous = snapshot?.brief;
     const res = await app.callServerTool({ name, arguments: withSessionArgs(args) });
     const ok = setSnapshotFromResult(res);
-    if (ok && name !== 'brief_get_state' && name !== 'brief_open' && name !== 'brief_detach') {
+    if (!ok && !errorText) errorText = name + ' · ' + t('actionFailed');
+    if (ok && name !== 'brief_get_state' && previous?.status === 'attached' && snapshot.brief?.status !== 'attached') {
+      await clearAttachedContext(previous.title);
+    } else if (ok && name !== 'brief_get_state' && name !== 'brief_open' && name !== 'brief_detach') {
       await syncAttachedContextIfNeeded();
     }
     return ok;
@@ -390,10 +424,11 @@ function formatBriefContext(brief, activeGuardrails) {
   }
   const emptyNote = commits.length === 0
     ? (isEn
-      ? '(Empty Brief — record confirmed decisions, assumptions, turns, and dropped options here as the conversation progresses.)'
-      : '（空白 Brief — 对话中产生的确认决定、AI 推测、阶段转向与排除项将同步到此 Brief。）')
+      ? '(No decisions recorded yet.)'
+      : '（当前 Brief 暂无记录。）')
     : '';
   const lines = [
+    `[brif attached id=${brief.id}]`,
     isEn ? `[Active Brief: ${brief.title}]` : `[已生效 Brief: ${brief.title}]`,
     emptyNote,
     ...confirmedLines,
@@ -653,6 +688,7 @@ function renderBriefView() {
       </div>
     </div>` : ''}
 
+    ${snapshot.needsSessionBind || contextWarning || refreshWarning ? `<div class="err-banner" role="alert"><span>${esc(t(snapshot.needsSessionBind ? 'missingSession' : contextWarning ? 'contextFailed' : 'refreshFailed'))}</span></div>` : ''}
     ${errorText ? `<div class="err-banner"><span>${esc(errorText)}</span></div>` : ''}
 
     <section class="timeline-wrap">
@@ -665,12 +701,12 @@ function renderBriefView() {
     </div>` : ''}
 
     <footer class="pane-foot">
-      <span class="foot-hint ${isAttached || syncHint ? 'synced' : ''}">${esc(syncHint || (isAttached ? t('footMounted') : ''))}</span>
+      <span class="foot-hint ${isAttached || syncHint ? 'synced' : ''}">${esc(syncHint || (isAttached ? t('footMounted') : (busy ? '…' : '')))}</span>
       <div class="foot-actions">
         ${hasBriefContent ? `<button class="icon-btn" type="button" data-export-md="1" title="${esc(t('exportTitle'))}" ${busy ? 'disabled' : ''}>${SVG.download}<span>.md</span></button>` : ''}
         ${isAttached
           ? `<button class="attach-btn detach" type="button" data-detach="1" ${busy ? 'disabled' : ''}>${esc(t('btnDetach'))}</button>`
-          : `<button class="attach-btn" type="button" data-attach="1" ${busy ? 'disabled' : ''}>${esc(t('btnAttach'))}</button>`}
+          : `<button class="attach-btn" type="button" data-attach="1" ${busy || snapshot.needsSessionBind ? 'disabled' : ''}>${esc(t('btnAttach'))}</button>`}
       </div>
     </footer>
   `;
@@ -725,7 +761,7 @@ function renderStopDoingView() {
 
 function render() {
   if (!snapshot) {
-    root.innerHTML = `<div class="pane"><div class="timeline-wrap"><p style="color:var(--ink-3);font-size:12px">${esc(t('connecting'))}</p></div></div>`;
+    root.innerHTML = `<div class="pane"><div class="timeline-wrap"><p style="color:var(--ink-3);font-size:12px">${esc(errorText || t('connecting'))}</p></div></div>`;
     return;
   }
   root.innerHTML = `<div class="pane">${view === 'brief' ? renderBriefView() : renderStopDoingView()}</div>`;
@@ -770,35 +806,9 @@ function render() {
 }
 
 async function doAttach() {
-  // If opened manually from "+" menu before any agent tool call bound this conversation,
-  // route through sendMessage so Antigravity's PreToolUse hook injects the real conversationId
-  // and ontoolresult latches activeSessionId (preventing half-isolation).
-  if (!activeSessionId && caps?.message) {
-    try {
-      const target = snapshot?.brief;
-      const text = target && (target.commits || []).length > 0
-        ? (lang === 'en'
-          ? `Bind and attach Brief "${target.title}" (id: ${target.id}) to this conversation using brief_select and brief_attach.`
-          : `请使用 brief_select 和 brief_attach 将 Brief「${target.title}」（id: ${target.id}）绑定并应用到当前对话。`)
-        : (lang === 'en'
-          ? 'Create and attach a fresh Brief for this conversation using brief_attach.'
-          : '请使用 brief_attach 为当前对话创建并应用一个专属 Brief。');
-      const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-      if (!sent?.isError) {
-        showAttachWarn = false;
-        showToast(t('toastAttached'));
-        return;
-      }
-    } catch {}
-  }
-  const ok = await runTool('brief_attach', { origin: 'human' });
-  if (ok && snapshot) {
+  if (await runTool('brief_attach', { origin: 'human' }) && snapshot?.brief?.status === 'attached') {
     showAttachWarn = false;
-    const ctxText = formatBriefContext(snapshot.brief, snapshot.activeGuardrails);
-    if (caps?.updateModelContext) {
-      try { await app.updateModelContext({ content: [{ type: 'text', text: ctxText }] }); } catch {}
-    }
-    showToast(t('toastAttached'));
+    if (!contextWarning) showToast(t('toastAttached'));
   }
 }
 
@@ -831,17 +841,16 @@ async function doExportMd() {
   }
 }
 
+async function clearAttachedContext(title) {
+  const text = lang === 'en'
+    ? `[Brief Suspended: ${title}] This session is no longer constrained by this Brief until re-attached.`
+    : `[Brief 已暂挂: ${title}] 当前对话暂不受此 Brief 约束，直到用户重新挂载。`;
+  return updateContext(text, JSON.stringify([activeSessionId, 'paused', title]));
+}
+
 async function doDetach() {
   const ok = await runTool('brief_detach', { origin: 'human' });
   if (ok && snapshot) {
-    if (caps?.updateModelContext) {
-      try {
-        const text = lang === 'en'
-          ? `[Brief Suspended: ${snapshot.brief.title}] This session is no longer constrained by this Brief until re-attached.`
-          : `[Brief 已暂挂: ${snapshot.brief.title}] 当前对话暂不受此 Brief 约束，直到用户重新挂载。`;
-        await app.updateModelContext({ content: [{ type: 'text', text }] });
-      } catch {}
-    }
     showToast(t('toastDetached'), async () => {
       await doAttach();
     });
@@ -850,6 +859,7 @@ async function doDetach() {
 
 root.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
+  if (busy) return;
   if (!btn) {
     if (menuOpen) { menuOpen = false; render(); }
     return;
@@ -863,26 +873,24 @@ root.addEventListener('click', async (e) => {
   }
   if (btn.dataset.selectBrief) {
     const pickedId = btn.dataset.selectBrief;
-    const picked = (snapshot?.briefs || []).find((b) => b.id === pickedId);
     menuOpen = false;
+    // Selection is a direct panel action. Never turn a menu click into a chat prompt.
+    // A strict host without a session must not switch the global binding.
+    if (snapshot?.needsSessionBind) {
+      render();
+      return;
+    }
     showAttachWarn = false;
     overridingId = null;
-    // In strict session mode opened via "+" before any agent call, bind this conversation
-    // to the chosen Brief through sendMessage so PreToolUse injects the real conversationId.
-    if (!activeSessionId && caps?.message) {
-      try {
-        const title = picked?.title || pickedId;
-        const text = lang === 'en'
-          ? `Bind and continue existing Brief "${title}" (id: ${pickedId}) in this conversation using brief_select.`
-          : `请使用 brief_select 将已有 Brief「${title}」（id: ${pickedId}）绑定到当前对话并续接记录。`;
-        const sent = await app.sendMessage({ role: 'user', content: [{ type: 'text', text }] });
-        if (!sent?.isError) {
-          render();
-          return;
-        }
-      } catch {}
-    }
-    await runTool('brief_select', { id: pickedId });
+    clearTimeout(toastTimer);
+    toast = null;
+    syncHint = '';
+    expandedKilledIds.clear();
+    pinnedIds.clear();
+    otherOpen = false;
+    focusId = null;
+    filterMode = 'full';
+    await runTool('brief_select', { id: pickedId, origin: 'human' });
     return;
   }
   if (btn.dataset.renameBrief) {
@@ -971,7 +979,8 @@ root.addEventListener('click', async (e) => {
   if (btn.dataset.applyDiff) { await runTool('brief_apply_diff', { origin: 'human' }); return; }
   if (btn.dataset.discardDiff) { await runTool('brief_discard_diff', { origin: 'human' }); return; }
   if (btn.dataset.attach) {
-    const { brief } = snapshot;
+    const brief = snapshot?.brief;
+    if (!brief) { await doAttach(); return; }
     const hasPending =
       (brief.commits || []).some((c) => c.type === 'assumed' && !c.supersededBy) ||
       brief.openQuestion?.status === 'open';
@@ -1043,21 +1052,37 @@ async function pollLatestState() {
   if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
     return;
   }
+  const epoch = snapshotEpoch;
   polling = true;
   try {
     const res = await app.callServerTool({ name: 'brief_get_state', arguments: withSessionArgs({}) });
+    if (busy || epoch !== snapshotEpoch || menuOpen) return;
     const next = res?.structuredContent;
+    if (res?.isError || !next || !('brief' in next)) throw new Error('Invalid snapshot');
+    if (refreshWarning) { refreshWarning = false; render(); }
     if (next && 'brief' in next) {
       const fp = stateFingerprint(next);
       if (fp && fp !== lastFingerprint) {
         const hadPrev = Boolean(lastFingerprint);
+        const previous = snapshot;
+        const sameSession = previous?.sessionId === next.sessionId;
+        activeSessionId = next.sessionId?.trim() || null;
         snapshot = next;
         lastFingerprint = fp;
-        if (hadPrev) flashSyncHint(t('footSynced'));
+        if (hadPrev && !next.needsSessionBind) flashSyncHint(t('footSynced'));
+        if (next.brief?.status === 'attached') {
+          void syncAttachedContextIfNeeded();
+        } else if (sameSession && previous?.brief?.status === 'attached') {
+          void clearAttachedContext(previous.brief.title);
+        } else if (!sameSession) {
+          contextFingerprint = '';
+          contextWarning = false;
+        }
         render();
       }
     }
   } catch {
+    if (epoch === snapshotEpoch && !refreshWarning) { refreshWarning = true; render(); }
   } finally {
     polling = false;
   }
@@ -1073,10 +1098,13 @@ render();
   await app.connect();
   caps = app.getHostCapabilities() || {};
   applyHostContext(app.getHostContext());
-  if (!snapshot) {
-    await runTool('brief_get_state');
-  }
+  // A restored tab may replay an old tool result. Read the current binding
+  // before sending any document back into the conversation.
+  if (await runTool('brief_get_state')) await syncAttachedContextIfNeeded();
   setInterval(pollLatestState, 1500);
   window.addEventListener('focus', pollLatestState);
   document.addEventListener('visibilitychange', pollLatestState);
-})();
+})().catch(err => {
+  errorText = err instanceof Error ? err.message : t('actionFailed');
+  render();
+});
