@@ -87,9 +87,9 @@ export async function doctor() {
     }
     const status = (await rpc('mcpServerStatus/list', {serverName:'brif'})).data[0];
     const tools = status?.tools || {};
-    report(['brief_open','brief_attach','brief_select','brief_record_delta'].every(n => tools[n]) &&
+    report(['brief_open','brief_attach','brief_select','brief_record_delta','brief_clip_save','brief_clip_manage','brief_confirmed_action'].every(n => tools[n]) &&
       ['brief_record_delta','brief_triage_commit'].every(n => tools[n]?.inputSchema?.properties?.expectedBriefId),
-      'Brif tools, guarded capture and assumption review', 'Check codex mcp get brif and update the plugin.');
+      'Brif tools, guarded capture, assumption review and Clips', 'Check codex mcp get brif and update the plugin.');
     const meta = tools.brief_open?._meta;
     report(meta?.['openai/ui']?.entrypoints?.some(e => e.type === 'thread'), 'Thread entry declaration',
       'Check --host=codex and restart the server.');

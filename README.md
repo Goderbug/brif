@@ -4,11 +4,11 @@
 
 <p align="center">
   <strong>Compound your clarity.</strong><br/>
-  An append-only decision log & auditable rules side pane for AI coding sessions (<a href="https://modelcontextprotocol.io/">MCP</a> / SEP-1865 MCP App).
+  A side pane for decisions, clips and auditable rules for AI coding sessions (<a href="https://modelcontextprotocol.io/">MCP</a> / SEP-1865 MCP App).
 </p>
 
 <p align="center">
-  English · <a href="./README.zh-CN.md">简体中文</a>
+  English · <a href="./README.zh-CN.md">简体中文</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
 ---
@@ -17,17 +17,26 @@
 
 Long AI coding conversations drift. Ten screens into a session, confirmed decisions get buried, AI silently injects unverified assumptions, and you repeat the same *"please don't do X"* rules over and over.
 
-**brif** is not another 5-field PRD form or a duplicate chatbox. It sits quietly beside your chat as a **minimal append-only decision stream**:
+Brif keeps a short decision log beside your conversation while you work.
 
-1. **Keep confirmed decisions & phase turns in view (`+` / `⟳`)** — Pin settled choices, natural direction turns (`⟳`), and dropped options (`×` with shift & reason) so neither you nor the model forgets what was decided.
-2. **Expose AI assumptions (`?`)** — Anything the AI infers is explicitly surfaced as **Assumed** with 1-click **Confirm** or **Drop** (and reversible Undo). Revisions use explicit **Suggested edit** (`old → new`) cards instead of silent overwrites.
-3. **Turn "Don't do X" into auditable Rules (`!`)** — Persist personal rules across sessions (`~/.brif/`). Breaking a rule requires an explicit, logged **Override** reason.
+1. **Decisions** · Track confirmed choices, direction changes and discarded options. Double-click a confirmed entry to edit it. Right-click for more actions. Deletion can be undone while the 8-second prompt is visible.
+2. **AI assumptions** · Review tentative ideas in the panel. The agent proposes changes to existing decisions for your approval.
+3. **Clips** · Paste text, code or a plain-text diagram into the sidebar. A bookmark stays in the timeline. Open Clips for full-width reading. Select **Move to Clips** to keep a reference without treating it as a decision.
+4. **Rules** · Save persistent constraints and record the reason for exceptions.
 
 ---
 
 ## Quick Start
 
-Requires **Node.js >= 20**. Zero runtime dependencies.
+**v0.7.0** · Requires Node.js 20+ · [SHA256SUMS](https://github.com/Goderbug/brif/releases/download/v0.7.0/SHA256SUMS)
+
+| Host | Download | How to use it |
+|---|---|---|
+| Codex desktop / CLI | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Extract and run `install codex` or `upgrade codex` for managed installations. Right-click tested on desktop. |
+| Antigravity | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Place the extracted `package` directory at `~/.gemini/config/plugins/brif`, enable the plugin and type `/brief`. |
+| Cursor, Claude Code, Windsurf and other MCP clients | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Run `package/bin/brif-mcp.mjs` with Node. Panels require MCP Apps support. |
+| Manually managed Codex marketplace | [Marketplace bundle](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-codex-0.7.0.tgz) | Skip this bundle when using the installer. |
+| DeepSeek Harness native sidebar | [Separate plugin 0.3.6](https://github.com/Goderbug/brif/releases/download/v0.4.0/brif-dsh-0.3.6.tgz) | Earlier release without the v0.7.0 features. |
 
 ### Codex desktop
 
@@ -37,80 +46,44 @@ With Node.js 20+ and a Codex CLI supporting local plugins, unpack the release an
 node /path/to/package/bin/brif-mcp.mjs install codex
 ```
 
+For a managed upgrade, replace `install` with `upgrade`. After reviewing hooks in the CLI, replace `install` with `doctor` to check Skill discovery and hook trust.
+
 This registers the user-level local plugin `brif@brif-local` with its MCP server, UI, Skill and two hooks. Review and trust Brif’s `SessionStart` and `UserPromptSubmit` in the Codex CLI with `/hooks`, then reopen the conversation. Until trusted, manual tools remain available but automatic context sync is skipped. It checks discovery in the current project, leaves experimental features unchanged and refuses to overwrite a manual registration. See [diagnostics and migration](docs/installation.md).
 
 Open Brief in the thread panel, choose an existing document from the title menu, then apply it when ready. Two conversations can share a document and pause independently. Without a conversation ID, only the list is available.
 
-### Antigravity (Recommended — Full Plugin: Side Pane + `/brief` Skill)
+### Antigravity
 
-Install as an Antigravity plugin to get the **complete experience**: pinned right side pane, `/brief` slash command, automatic semantic continuation across sessions, and persistent Rules:
+Check that the plugin manifest is at `brif/plugin.json`. To install the same version with Git instead, run the command for your platform.
 
 ```bash
 # macOS / Linux
-git clone https://github.com/Goderbug/brif.git ~/.gemini/config/plugins/brif
+git clone --branch v0.7.0 https://github.com/Goderbug/brif.git ~/.gemini/config/plugins/brif
 ```
 
 ```powershell
 # Windows (PowerShell)
-git clone https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\plugins\brif"
+git clone --branch v0.7.0 https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\plugins\brif"
 ```
 
 Then enable **brif** in Antigravity's **Plugins Manager** and type `/brief` in any chat.
 
-### DeepSeek Harness
+### Cursor / Claude Code / Windsurf / CLI
 
-DSH gets a native right-sidebar pane on top of the MCP tools, installed as one
-plugin bundle. See [`dsh/`](./dsh/README.md) and download `brif-dsh-*.tgz` from the
-[latest release](https://github.com/Goderbug/brif/releases/latest).
-
-### Cursor / Claude Code / Windsurf / DSH / CLI Hosts
-
-Install globally once (fastest startup, works offline):
-
-```bash
-npm i -g brif-mcp
-```
-
-Then add `brif` to your MCP configuration:
-
-```json
-{
-  "mcpServers": {
-    "brif": {
-      "command": "brif-mcp"
-    }
-  }
-}
-```
-
-Or run directly via `npx` without installing:
-
-```json
-{
-  "mcpServers": {
-    "brif": {
-      "command": "npx",
-      "args": ["-y", "brif-mcp"]
-    }
-  }
-}
-```
-
-- MCP Apps hosts can render an interactive view. Placement depends on the host. Text clients receive Markdown.
-- Data is stored locally in `~/.brif/` (pass `--data_dir=/custom/path` or `--consumer_id=my-host` to override).
-- If `npx` fails due to local npm cache permissions (`EPERM`), clone the repo and run directly with Node:
+Extract the main package. Adapt this example to your client’s config format and use an absolute path.
 
 ```json
 {
   "mcpServers": {
     "brif": {
       "command": "node",
-      "args": ["/path/to/brif/bin/brif-mcp.mjs", "--data_dir=/custom/data/dir"]
+      "args": ["/path/to/package/bin/brif-mcp.mjs"]
     }
   }
 }
 ```
 
+Data defaults to `~/.brif/`. Preserve existing `--data_dir` and `--consumer_id` options when upgrading. Generic MCP setup registers the server. Automatic capture also requires the host to load the [Skill](skills/brief/SKILL.md).
 
 ---
 
@@ -119,6 +92,8 @@ Or run directly via `npx` without installing:
 | Tool | Purpose |
 | :--- | :--- |
 | `brief_open` | Open or refresh the `brif` side pane |
+| `brief_clip_save` | Save a verbatim excerpt on explicit request |
+| `brief_clip_manage` / `brief_confirmed_action` | Panel-only clip and confirmed entry controls |
 | `brief_list` | List saved Brief summaries (for semantic continuation across sessions) |
 | `brief_create` / `brief_select` | Create a new draft Brief or switch between saved Briefs |
 | `brief_record_delta` | Append `established`, `assumed`, `killed` (with `shift` & `reason`), or `turn` (phase shift) entries |

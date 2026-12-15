@@ -22,12 +22,12 @@ export function codexHooks(command = 'node "${PLUGIN_ROOT}/src/adapters/codex-ho
 export function buildMarketplace(dir) {
   const dest = path.join(dir, 'plugins/brif');
   fs.mkdirSync(dest, { recursive: true });
-  for (const file of ['src', 'bin', 'installer', 'ui/dist', 'skills', 'package.json', 'LICENSE']) {
+  for (const file of ['src', 'bin', 'installer', 'ui/dist', 'skills', 'package.json', 'LICENSE', 'CHANGELOG.md', 'docs/installation.md']) {
     fs.cpSync(path.join(root, file), path.join(dest, file), { recursive: true, force: false, errorOnExist: true });
   }
   write(path.join(dest, '.codex-plugin/plugin.json'), {
     name: 'brif', version, description, skills: './skills/', mcpServers: './.mcp.json',
-    interface: { displayName: 'Brif', shortDescription: 'Continue a decision log across conversations.',
+    interface: { displayName: 'Brif', shortDescription: 'Track decisions and save clips alongside your chat.',
       defaultPrompt: ['Open Brif for this conversation.'] },
   });
   write(path.join(dest, 'hooks/hooks.json'), codexHooks());

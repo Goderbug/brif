@@ -52,6 +52,9 @@ try {
       return r.structuredContent;
     }
     const id=(await call(a,'brief_attach',{origin:'human'})).brief.id;
+    const savedClip = await call(a,'brief_clip_save',{expectedBriefId:id,title:'Sketch',text:'   A\n   │\n   B'});
+    assert.equal(savedClip.brief.clips[0].kind,'diagram');
+    assert.equal(savedClip.brief.commits.length,0);
     const record = (thread,text) => call(thread,'brief_record_delta',{expectedBriefId:id,type:'established',text});
     await record(a,'One');
     assert(simulate(a,'sessionStart').includes('One'));
@@ -70,6 +73,13 @@ try {
     const old=await call(a,'brief_get_state');
     assert.equal(old.brief.status,'attached');
     assert.deepEqual(old.brief.commits.map(c=>c.text),['One','Two']);
+    const entry=old.brief.commits[0];
+    const action={expectedBriefId:id,expectedSessionId:a,id:entry.id,previousText:entry.text};
+    const removed=await call(a,'brief_confirmed_action',{...action,action:'delete'});
+    assert(removed.undoToken);
+    const restored=await call(a,'brief_confirmed_action',{...action,action:'undo_delete',token:removed.undoToken});
+    assert.deepEqual(restored.brief.commits,old.brief.commits);
+    assert.match(simulate(a,'userPromptSubmit'),/恢复了已删除/);
     const pending = await call(a,'brief_record_delta',{expectedBriefId:id,type:'assumed',text:'菜单栏入口'});
     const item = pending.brief.commits.find(c=>c.type==='assumed');
     assert.match(simulate(a,'userPromptSubmit'),/AI Assumed.*菜单栏入口/s);

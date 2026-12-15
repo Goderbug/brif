@@ -17,6 +17,32 @@ export function createTools({ resourceUri: APP_URI, pane: PANE_META }) {
 
   return [
     {
+      name: 'brief_confirmed_action', title: 'Manage a confirmed entry',
+      description: 'Explicit sidebar actions only. Edit, move to review, move to Clips, delete or undo deletion.',
+      inputSchema: {type:'object',properties:{
+        expectedBriefId:{type:'string'}, expectedSessionId:{type:'string'}, id:{type:'string'},
+        previousText:{type:'string'}, text:{type:'string'}, title:{type:'string'}, token:{type:'string'},
+        action:{type:'string',enum:['edit','restore_assumed','clip','delete','undo_delete']},
+      }, required:['expectedBriefId','expectedSessionId','id','action']}, _meta:APP_ONLY_META,
+    },
+    {
+      name: 'brief_clip_save', title: 'Save a Clip',
+      description: 'Only on explicit request, save a verbatim text excerpt to the selected Brief. Preserve indentation, newlines and code fences. Never classify a clip as a decision.',
+      inputSchema: {type:'object', properties:{
+        expectedBriefId:{type:'string',description:'Current selected Brief ID. Empty only for a new draft in an unbound conversation.'},
+        text:{type:'string',minLength:1,maxLength:100000}, title:{type:'string'},
+        origin:{type:'string',enum:['agent','human']},
+      }, required:['expectedBriefId','text']}, _meta:BOTH_META,
+    },
+    {
+      name: 'brief_clip_manage', title: 'Read or manage a Clip',
+      description: 'Panel actions on one saved excerpt in the selected Brief.',
+      inputSchema: {type:'object', properties:{
+        expectedBriefId:{type:'string'}, id:{type:'string'}, title:{type:'string'},
+        action:{type:'string',enum:['read','rename','delete']},
+      }, required:['expectedBriefId','id','action']}, _meta:APP_ONLY_META,
+    },
+    {
       name: 'brief_open',
       title: 'Open Brief',
       description:

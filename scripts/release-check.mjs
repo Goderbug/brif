@@ -15,10 +15,10 @@ try {
   run('npm',['pack','--silent','--pack-destination',stage]);
   run('tar',['xzf',tgz],stage);
   const pkg=path.join(stage,'package');
-  for (const file of ['skills/brief/SKILL.md','ui/dist/app.html','hooks/session-bridge.mjs','mcp_config.json','src/adapters/codex.mjs','installer/doctor.mjs']) {
+  for (const file of ['CHANGELOG.md','docs/installation.md','skills/brief/SKILL.md','ui/dist/app.html','hooks/session-bridge.mjs','mcp_config.json','src/adapters/codex.mjs','installer/doctor.mjs']) {
     if (!fs.readFileSync(file).equals(fs.readFileSync(path.join(pkg,file)))) throw Error('Package mismatch: '+file);
   }
-  for (const test of ['server','events','sessions','hooks','codex-hook','host-parity','adapter']) run(process.execPath,['test/'+test+'.test.mjs'],pkg);
+  for (const test of ['server','events','sessions','hooks','codex-hook','host-parity','adapter','clips','confirmed']) run(process.execPath,['test/'+test+'.test.mjs'],pkg);
   run(process.execPath,['test/panel.test.mjs']);
   if (process.argv.includes('--codex')) run(process.execPath,['test/release.test.mjs',pkg]);
   buildMarketplace(path.join(stage,'brif-codex'));

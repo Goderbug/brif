@@ -234,6 +234,17 @@ function handleToolCall(name, args = {}, meta = null) {
       case 'brief_get_state':
         snapshot = readSnapshot();
         break;
+      case 'brief_confirmed_action':
+        snapshot = store.changeConfirmed(withSession);
+        return {content:[{type:'text',text:'Updated entry.'}],structuredContent:forPanel(snapshot)};
+      case 'brief_clip_save':
+        snapshot = store.saveClip(withSession);
+        return {content:[{type:'text', text:'Saved Clip.'}], structuredContent:forPanel(snapshot)};
+      case 'brief_clip_manage': {
+        const data = store.manageClip(withSession);
+        return {content:[{type:'text', text:'OK'}], structuredContent: args.action === 'read'
+          ? {clip:data, sessionId, briefId:args.expectedBriefId} : forPanel(data)};
+      }
       case 'brief_record_delta':
         snapshot = store.recordDelta(withSession);
         prefix = 'Recorded decision delta to Brief.';
@@ -412,7 +423,7 @@ function handleMessage(msg) {
           {
             uri: APP_URI,
             name: 'brif Side Pane',
-            description: 'Append-only decision log & auditable rules side pane (MCP App).',
+            description: 'Side pane for decisions, clips and auditable rules (MCP App).',
             mimeType: 'text/html;profile=mcp-app',
             _meta: { ui: { prefersBorder: false } },
           },

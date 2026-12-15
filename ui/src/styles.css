@@ -575,11 +575,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .node-body { min-width: 0; }
 
-/* Settled row: full-width content, floating hover Pin */
-.settled-row {
-  position: relative;
-  display: block;
-}
+/* Confirmed entries keep the full text width. */
 
 .node-text {
   margin: 0;
@@ -589,40 +585,43 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   word-break: break-word;
 }
 
-.pin-btn {
-  position: absolute;
-  top: -1px;
-  right: 0;
-  appearance: none;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--ink-2);
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 2px 7px;
-  border-radius: 5px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  opacity: 0;
-  pointer-events: none;
-  box-shadow: -8px 0 10px var(--bg);
-  transition: opacity 0.14s ease, color 0.14s ease;
+/* Extend the hit area into existing gutters without moving the text or rail. */
+.settled-row { display: flow-root; }
+.settled-row .node-text {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: text;
+  user-select: text;
+  transition: background-color .12s;
 }
-.commit:hover .pin-btn,
-.pin-btn:focus-visible,
-.pin-btn.pinned {
-  opacity: 1;
-  pointer-events: auto;
+.settled-row .node-text:hover { background-color: rgba(255,255,255,.85); }
+html[data-theme="dark"] .settled-row .node-text:hover { background-color: rgba(255,255,255,.055); }
+.settled-row .node-text:focus-visible { outline: 1px solid var(--blue); }
+.entry-menu button {
+  display: flex; align-items: center; cursor: pointer; background: transparent;
+  border: 0; border-radius: 5px; color: var(--ink-2); font-size: 13px;
 }
-.pin-btn:hover { color: var(--ink); }
-.pin-btn.pinned {
-  color: var(--pos);
-  background: var(--pos-bg);
-  border-color: var(--pos-bd);
+.entry-menu svg { width:13px; height:13px; }
+.entry-menu button:hover {background:var(--surface-hover); color:var(--ink);}
+.entry-menu {
+  position: fixed; z-index: 100; width: 162px; max-width: calc(100vw - 12px);
+  max-height: calc(100vh - 12px); overflow:auto; padding: 5px; border-radius:10px;
+  background:var(--surface); border:1px solid var(--border-strong);
+  box-shadow:0 6px 24px rgba(0,0,0,.2);
 }
-.pin-btn svg { width: 10px; height: 10px; display: block; }
+.entry-menu button {width:100%; gap:9px; padding:8px 10px; color:var(--ink); font-size:12px;}
+.entry-menu small {display:block; color:var(--ink-2); padding:6px;}
+.entry-menu [data-entry=delete] {color:var(--kill); margin-top:4px; border-top:1px solid var(--border);}
+.entry-menu [data-entry=delete]:hover {background:var(--kill-bg);}
+#decisionText {
+  display:block; width:100%; min-height:65px; max-height:60vh; padding:8px 10px;
+  box-sizing:border-box; resize:vertical; font:inherit; font-size:13px; line-height:1.5;
+  color:var(--ink); background:var(--surface); border:1px solid var(--pos-bd); border-radius:7px;
+}
+#decisionText:focus { outline:1px solid var(--pos); }
+.decision-actions { display:flex; justify-content:flex-end; gap:6px; margin-top:7px; }
+
 
 /* Killed row */
 .killed-trigger {
@@ -997,3 +996,44 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .attach-btn.detach:hover { color: var(--ink); background: var(--surface-hover); opacity: 1; }
 .attach-btn svg { width: 12px; height: 12px; display: block; }
+
+/* Clips keep a single line in the flow and use the whole pane for reading. */
+.clip-filters, .clip-actions { flex-wrap: wrap; gap: 5px; }
+.clip-add, .clip-link { color: var(--blue); }
+.marker.clip { color: var(--blue); background: var(--surface); border-color: var(--blue-bd); }
+.clip-link, .clip-card {
+  display: flex; text-align: left; width: 100%; cursor: pointer;
+  border: 0; padding: 0; background: none; gap: 8px; font-size: 13px; line-height: 1.55;
+}
+.clip-link span, .clip-caption { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.clip-link:hover span { text-decoration: underline; }
+.clip-card {
+  flex-direction: column; gap: 5px; color: var(--ink); padding: 13px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px;
+}
+.clip-card strong, .clip-title { overflow-wrap: anywhere; }
+.clip-card svg { width: 12px; vertical-align: -2px; }
+.clip-card span { color: var(--blue); font-size: 12px; }
+.clip-card:hover { border-color: var(--blue-bd); background: var(--blue-bg); }
+.clip-caption, .clip-card small, .clip-note { color: var(--ink-2); font-size: 12px; }
+.clip-title { margin: 0; font-size: 16px; line-height: 1.45; }
+.clip-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+.clip-reader { font-size: 14px; line-height: 1.7; padding: 16px; container-type: inline-size; }
+.clip-pre, #clipBody {
+  white-space: pre; tab-size: 4; word-break: normal; overflow-wrap: normal;
+  font: 13px/1.55 Menlo, Consolas, "Liberation Mono", monospace; color: var(--ink);
+  overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 9px;
+  padding: 10px; margin: 7px 0; max-width: 100%;
+}
+.clip-reader .clip-pre { margin: 0 0 10px; }
+.clip-reader.fit .clip-pre span { display: block; width: max-content; margin-inline: auto; }
+.clip-reader.fit .clip-pre { line-height: 1.42; }
+.clip-reader .clip-pre, .node-text .clip-pre { scrollbar-width: thin; }
+#clipBody { resize: none; margin: 12px; min-height: 60px; flex: 1; }
+.clip-note { padding: 0 14px 12px; }
+.clip-actions .attach-btn { margin-left: auto; }
+@media(max-width:340px) {
+  .clip-filters .seg-btn { padding-inline: 6px; }
+  .clip-reader { padding: 9px; }
+  .clip-pre { padding: 5px; }
+}

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { withFileLock } from './file-lock.mjs';
 import os from 'node:os';
@@ -23,6 +24,9 @@ const MAX_SUMMARY_CHARS = 400;
  * Lives in the core so every host shares one policy and one format.
  */
 export const NOTIFY_POLICY = {
+  edit: { notify: true, verb: '修改了已确认内容，现为' },
+  move_clip: { notify: true, verb: '将决定转为参考摘录，不再作为决定' },
+  undo_delete: { notify: true, verb: '恢复了已删除的决定' },
   confirm: { notify: true, verb: '确认了' },
   kill: { notify: true, verb: '排除了' },
   restore_assumed: { notify: true, verb: '恢复为假设' },
@@ -289,12 +293,37 @@ function putBrief(state, brief, rawScope = null) {
   return brief;
 }
 
+// A Clip belongs to a document, including a selected draft. Always verify the
+// target inside the transaction, without changing its attachment or decisions.
+function selectedTarget(state, scope, expected, create = false) {
+  const { brief } = resolveSessionBrief(state, scope);
+  if ((brief?.id ?? '') !== expected || (!brief && !create)) {
+    throw Error('STALE_BINDING: Brief changed. Reopen before making changes.');
+  }
+  return brief || resolveSessionBrief(state, scope, { autoCreate: true }).brief;
+}
+
+function clipTitle(text) {
+  return [...String(text || '').replace(/\s+/g, ' ').trim()].slice(0,100).join('');
+}
+
+function makeClip(text, preferred, position) {
+  const title = clipTitle(preferred) || clipTitle(text.split(/\r?\n/).find(line =>
+      line.trim() && !line.trim().startsWith('```'))) || 'Clip';
+  return {
+    id: 'clip-' + randomUUID(), title, text, createdAt: new Date().toISOString(),
+    position, lines: text.split('\n').length,
+    kind: /[┌┐└┘├┤┬┴┼│─]/u.test(text) ? 'diagram' : /```/.test(text) ? 'code' : 'text',
+  };
+}
+
 function blankBrief(input = {}) {
   return {
     id: `brief-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : DEFAULT_TITLE,
     from: typeof input.from === 'string' ? input.from.trim() : '',
     commits: [],
+    clips: [],
     openQuestion: null,
     overrides: {},
     status: 'draft', // 'draft' | 'attached'
@@ -718,6 +747,113 @@ export class BriefStore {
     return list;
   }
 
+  // Undo is intentionally short-lived. Deleted text never becomes a stored
+  // decision, an assumption or a rejection while the toast is visible.
+  #deletions = new Map();
+
+  changeConfirmed(input) {
+    const scope = normalizeScope(input);
+    if (input.expectedSessionId !== (scope.sessionId || '')) throw Error('STALE_BINDING: Conversation changed.');
+    const { action, id, expectedBriefId } = input;
+    const receipt = this.transact(state => {
+      const brief = selectedTarget(state,scope,expectedBriefId);
+      const entries = brief.commits;
+      const clips = brief.clips ??= [];
+      const index = entries.findIndex(c => c.id === id);
+      const target = entries[index];
+      const signal = (action, text) => recordHumanEvent(state,brief,{ action, text, scope });
+      if (action === 'undo_delete') {
+        const saved = this.#deletions.get(input.token);
+        if (!saved || saved.expires < Date.now() || saved.briefId !== brief.id ||
+            saved.scope !== scope.key || saved.item.id !== id || target) {
+          throw Error('Undo expired or no longer matches this conversation.');
+        }
+        // Keep the original order even if the agent appended decisions since deletion.
+        let at = entries.findIndex(c => !saved.before.has(c.id));
+        if (at < 0) at = entries.length;
+        entries.splice(at,0,saved.item);
+        for (const clip of clips) {
+          if (clip.position > at || (clip.position === at && !saved.earlierClips.has(clip.id))) clip.position++;
+        }
+        signal('undo_delete',saved.item.text);
+        putBrief(state,brief,scope);
+        return;
+      }
+      if (!target || target.type !== 'established' || target.text !== input.previousText ||
+          target.supersededBy || brief.pendingDiff?.commitId === id) {
+        throw Error('STALE_ITEM: Entry changed or has a pending edit. Refresh before retrying.');
+      }
+      let deleted;
+      if (action === 'edit') {
+        if (typeof input.text !== 'string' || !input.text.trim()) throw Error('Text is required.');
+        if (target.text === input.text) return;
+        target.text = input.text;
+        signal('edit',target.text);
+      } else if (action === 'restore_assumed') {
+        target.type = 'assumed';
+        signal('restore_assumed',target.text);
+      } else if (action === 'delete' || action === 'clip') {
+        const position = clips.findIndex(c=>c.position > index);
+        if (action === 'delete') {
+          deleted = {item:target, scope:scope.key, briefId:brief.id,
+            before:new Set(entries.slice(0,index).map(c=>c.id)),
+            earlierClips:new Set(clips.filter(c=>c.position<=index).map(c=>c.id))};
+          signal('delete',target.text.slice(0,60));
+        } else {
+          const clip = makeClip(target.text,input.title,index);
+          clips.splice(position < 0 ? clips.length : position,0,clip);
+          signal('move_clip',clip.title);
+        }
+        entries.splice(index,1);
+        for (const clip of clips) if (clip.position > index) clip.position--;
+      } else throw Error('Unknown confirmed item action.');
+      if (brief.lastAppliedDiff?.commitId === id) brief.lastAppliedDiff = null;
+      putBrief(state,brief,scope);
+      return deleted;
+    });
+    if (action === 'undo_delete') this.#deletions.delete(input.token);
+    const snapshot = this.getSnapshot(scope);
+    if (receipt) {
+      const token = randomUUID();
+      this.#deletions.set(token,{...receipt,expires:Date.now()+30000});
+      setTimeout(()=>this.#deletions.delete(token),30000).unref();
+      snapshot.undoToken = token;
+    }
+    return snapshot;
+  }
+
+  saveClip(input) {
+    const scope = normalizeScope(input);
+    const text = input.text;
+    if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw Error('Clip must contain 1–100000 characters.');
+    this.transact(state => {
+      const brief = selectedTarget(state, scope, input.expectedBriefId, true);
+      brief.clips ??= [];
+      brief.clips.push(makeClip(text,input.title,brief.commits.length));
+      brief.updatedAt = new Date().toISOString();
+    });
+    return this.getSnapshot(scope);
+  }
+
+  manageClip(input) {
+    const scope = normalizeScope(input);
+    const find = state => {
+      const brief = selectedTarget(state, scope, input.expectedBriefId);
+      const clip = brief.clips?.find(c => c.id === input.id);
+      if (!clip) throw Error('Clip no longer available.');
+      return { brief, clip };
+    };
+    if (input.action === 'read') return find(this.getState()).clip;
+    this.transact(state => {
+      const {brief, clip} = find(state);
+      if (input.action === 'delete') brief.clips = brief.clips.filter(c=>c.id !== clip.id);
+      else if (input.action === 'rename' && clipTitle(input.title)) clip.title = clipTitle(input.title);
+      else throw Error('Invalid clip action or empty title.');
+      brief.updatedAt = new Date().toISOString();
+    });
+    return this.getSnapshot(scope);
+  }
+
   getSnapshot({ sessionId = null, workspace = null, host = null, strictSession = false } = {}) {
     const state = this.getState();
     const scope = normalizeScope({ sessionId, workspace, host });
@@ -763,7 +899,9 @@ export class BriefStore {
     }
 
     const effectiveStatus = scoped ? (binding && binding.attached ? 'attached' : 'draft') : (rawBrief.status || 'draft');
-    const brief = scoped ? { ...rawBrief, status: effectiveStatus } : rawBrief;
+    // Never include the body in ordinary tool responses, hooks or panel polls.
+    const brief = { ...rawBrief, status: effectiveStatus,
+      clips: (rawBrief.clips || []).map(({text, ...meta}) => meta) };
     const commits = brief.commits || [];
     return {
       brief,
@@ -861,6 +999,8 @@ export class BriefStore {
       target.type = 'assumed';
       target.supersededBy = null;
     } else if (action === 'delete') {
+      const index = brief.commits.indexOf(target);
+      for (const clip of brief.clips || []) if (clip.position > index) clip.position--;
       brief.commits = brief.commits.filter((c) => c.id !== id);
     } else {
       throw new Error(`Unsupported triage action "${action}". Use confirm, kill, restore_assumed, or delete.`);

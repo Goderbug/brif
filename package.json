@@ -1,7 +1,7 @@
 {
   "name": "brif-mcp",
-  "version": "0.6.0",
-  "description": "Compound your clarity. An append-only decision log & auditable rules side pane for AI coding sessions (MCP App).",
+  "version": "0.7.0",
+  "description": "Compound your clarity. A side pane for decisions, clips and auditable rules for AI coding sessions (MCP App).",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/Goderbug/brif#readme",
@@ -30,6 +30,7 @@
     "README.zh-CN.md",
     "LICENSE",
     "installer/",
+    "CHANGELOG.md",
     "docs/installation.md"
   ],
   "engines": {
@@ -48,7 +49,7 @@
   ],
   "scripts": {
     "build:ui": "node scripts/build-ui.mjs",
-    "test": "node test/server.test.mjs && node test/events.test.mjs && node test/sessions.test.mjs && node test/hooks.test.mjs && node test/codex-hook.test.mjs && node test/host-parity.test.mjs && node test/adapter.test.mjs && node test/panel.test.mjs",
+    "test": "node test/server.test.mjs && node test/events.test.mjs && node test/sessions.test.mjs && node test/hooks.test.mjs && node test/codex-hook.test.mjs && node test/host-parity.test.mjs && node test/adapter.test.mjs && node test/clips.test.mjs && node test/confirmed.test.mjs && node test/panel.test.mjs",
     "prepublishOnly": "npm test",
     "prepack": "npm run build:ui",
     "test:codex": "node test/release.test.mjs",
