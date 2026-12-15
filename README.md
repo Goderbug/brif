@@ -1,76 +1,76 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.svg" alt="brif — Compound your clarity." width="100%" />
+  <img src="./assets/brif-readme-banner.png" alt="Brif · Compound your clarity. Think clearly together. Give your agent a brief to act on. The sidebar shows a three-step guide, a video idea awaiting review and a Clip of the original notes." width="100%">
 </p>
 
 <p align="center">
-  <strong>Compound your clarity.</strong><br/>
-  A side pane for decisions, clips and auditable rules for AI coding sessions (<a href="https://modelcontextprotocol.io/">MCP</a> / SEP-1865 MCP App).
+  <a href="./README.zh-CN.md">简体中文</a> · <a href="#install">Install</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
-<p align="center">
-  English · <a href="./README.zh-CN.md">简体中文</a> · <a href="./CHANGELOG.md">Changelog</a>
-</p>
+**Brif keeps track of decisions, assumptions and useful references alongside your AI chat.** When the direction is clear enough, hand the brief to your agent and get started.
 
----
+## Start with something you’re unsure about
 
-## Why brif?
+After [installation](#install), open Brif and select **Apply to chat**. Fill in the blank with something you’ve been putting off.
 
-Long AI coding conversations drift. Ten screens into a session, confirmed decisions get buried, AI silently injects unverified assumptions, and you repeat the same *"please don't do X"* rules over and over.
+> I’m on the fence about ____. Help me decide what to do next. Ask one question at a time before suggesting solutions.
 
-Brif keeps a short decision log beside your conversation while you work.
+Suppose you want to share something you just learned but haven’t started writing.
 
-1. **Decisions** · Track confirmed choices, direction changes and discarded options. Double-click a confirmed entry to edit it. Right-click for more actions. Deletion can be undone while the 8-second prompt is visible.
-2. **AI assumptions** · Review tentative ideas in the panel. The agent proposes changes to existing decisions for your approval.
-3. **Clips** · Paste text, code or a plain-text diagram into the sidebar. A bookmark stays in the timeline. Open Clips for full-width reading. Select **Move to Clips** to keep a reference without treating it as a decision.
-4. **Rules** · Save persistent constraints and record the reason for exceptions.
+**Agent**　What should readers be able to do by the end?
 
----
+**You**　A beginner should be able to follow along and get it working. Let’s write a three-step guide. Maybe record a video too.
 
-## Quick Start
+1. **Check the decision.** Look for “Write a three-step guide for beginners” in the sidebar. Double-click to correct it if needed.
+2. **Review the assumption.** Want to test the guide on its own? Choose **Drop** on the video suggestion.
+3. **Save the source.** Select **＋ Clip** and paste the notes from your first successful try. **All** shows a one-line bookmark. Switch to **Active** to focus on the decisions.
 
-**v0.7.0** · Requires Node.js 20+ · [SHA256SUMS](https://github.com/Goderbug/brif/releases/download/v0.7.0/SHA256SUMS)
+## Hand this version to your agent
 
-| Host | Download | How to use it |
-|---|---|---|
-| Codex desktop / CLI | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Extract and run `install codex` or `upgrade codex` for managed installations. Right-click tested on desktop. |
-| Antigravity | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Place the extracted `package` directory at `~/.gemini/config/plugins/brif`, enable the plugin and type `/brief`. |
-| Cursor, Claude Code, Windsurf and other MCP clients | [Main package](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) | Run `package/bin/brif-mcp.mjs` with Node. Panels require MCP Apps support. |
-| Manually managed Codex marketplace | [Marketplace bundle](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-codex-0.7.0.tgz) | Skip this bundle when using the installer. |
-| DeepSeek Harness native sidebar | [Separate plugin 0.3.6](https://github.com/Goderbug/brif/releases/download/v0.4.0/brif-dsh-0.3.6.tgz) | Earlier release without the v0.7.0 features. |
+Select **.md** in the sidebar. Review the export, then send your agent a copy along with the Clip text you want to include. Give it a concrete task.
 
-### Codex desktop
+> Write a three-step guide using the confirmed decisions in this brief and the attached notes. For each step, explain what to do and how to tell it worked. Skip pending and dropped items.
 
-With Node.js 20+ and a Codex CLI supporting local plugins, unpack the release and run this from the target project. Replace the path with your extracted package.
+Ask a beginner to try the guide. Wherever they get stuck, pick up the conversation there.
 
-```bash
+<details>
+<summary>How do I keep the scope fixed for this task?</summary>
+
+In v0.7.0, hand off a copy manually. The Markdown export includes confirmed decisions, pending items, dropped ideas and rules. Copy any Clip text separately. Rename the file before exporting again to avoid overwriting it. To keep later discussion separate, send the copy in a new conversation and leave the live Brief detached there.
+
+</details>
+
+## Install
+
+[Download Brif v0.7.0](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) · Node.js 20+ · [Checksums](https://github.com/Goderbug/brif/releases/download/v0.7.0/SHA256SUMS)
+
+<details>
+<summary><strong>Codex desktop / CLI</strong></summary>
+
+Use a Codex CLI that supports local plugins. Extract the download and run this from your project with the actual path. For a managed upgrade, replace `install` with `upgrade`.
+
+```sh
 node /path/to/package/bin/brif-mcp.mjs install codex
 ```
 
-For a managed upgrade, replace `install` with `upgrade`. After reviewing hooks in the CLI, replace `install` with `doctor` to check Skill discovery and hook trust.
+In the Codex CLI, run `/hooks` to review and trust Brif’s `SessionStart` and `UserPromptSubmit` hooks. Reopen the conversation and choose **Open Brief**. Automatic sync requires trusted hooks.
 
-This registers the user-level local plugin `brif@brif-local` with its MCP server, UI, Skill and two hooks. Review and trust Brif’s `SessionStart` and `UserPromptSubmit` in the Codex CLI with `/hooks`, then reopen the conversation. Until trusted, manual tools remain available but automatic context sync is skipped. It checks discovery in the current project, leaves experimental features unchanged and refuses to overwrite a manual registration. See [diagnostics and migration](docs/installation.md).
+Run `node /path/to/package/bin/brif-mcp.mjs doctor codex` to check Skill discovery and hook status.
 
-Open Brief in the thread panel, choose an existing document from the title menu, then apply it when ready. Two conversations can share a document and pause independently. Without a conversation ID, only the list is available.
+Use the [marketplace bundle](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-codex-0.7.0.tgz) only if you manage a local marketplace manually. Choose one installation method. See [migration notes](./docs/installation.md) for existing manual registrations.
 
-### Antigravity
+</details>
 
-Check that the plugin manifest is at `brif/plugin.json`. To install the same version with Git instead, run the command for your platform.
+<details>
+<summary><strong>Antigravity</strong></summary>
 
-```bash
-# macOS / Linux
-git clone --branch v0.7.0 https://github.com/Goderbug/brif.git ~/.gemini/config/plugins/brif
-```
+Place the extracted `package` directory at `~/.gemini/config/plugins/brif`. Check that `brif/plugin.json` exists. Enable Brif in Plugins Manager and type `/brief` in chat.
 
-```powershell
-# Windows (PowerShell)
-git clone --branch v0.7.0 https://github.com/Goderbug/brif.git "$env:USERPROFILE\.gemini\config\plugins\brif"
-```
+</details>
 
-Then enable **brif** in Antigravity's **Plugins Manager** and type `/brief` in any chat.
+<details>
+<summary><strong>Cursor, Claude Code, Windsurf and other MCP clients</strong></summary>
 
-### Cursor / Claude Code / Windsurf / CLI
-
-Extract the main package. Adapt this example to your client’s config format and use an absolute path.
+Adapt this configuration to your host. Use the absolute path to the extracted package.
 
 ```json
 {
@@ -83,36 +83,12 @@ Extract the main package. Adapt this example to your client’s config format an
 }
 ```
 
-Data defaults to `~/.brif/`. Preserve existing `--data_dir` and `--consumer_id` options when upgrading. Generic MCP setup registers the server. Automatic capture also requires the host to load the [Skill](skills/brief/SKILL.md).
+Panels depend on the client’s MCP Apps support. Automatic capture also requires the [brief Skill](./skills/brief/SKILL.md). Keep existing data paths and launch options when upgrading.
 
----
+</details>
 
-## Core MCP Tools
+**Check that capture works.** After applying Brif to the chat, look for your first decision in the sidebar. If it’s missing, check [Skill and hook discovery](./docs/installation.md).
 
-| Tool | Purpose |
-| :--- | :--- |
-| `brief_open` | Open or refresh the `brif` side pane |
-| `brief_clip_save` | Save a verbatim excerpt on explicit request |
-| `brief_clip_manage` / `brief_confirmed_action` | Panel-only clip and confirmed entry controls |
-| `brief_list` | List saved Brief summaries (for semantic continuation across sessions) |
-| `brief_create` / `brief_select` | Create a new draft Brief or switch between saved Briefs |
-| `brief_record_delta` | Append `established`, `assumed`, `killed` (with `shift` & `reason`), or `turn` (phase shift) entries |
-| `brief_triage_commit` | Inline `confirm`, `kill`, or `restore_assumed` on any item |
-| `brief_propose_diff` / `brief_apply_diff` / `brief_discard_diff` / `brief_undo_diff` | Explicit `old → new` suggested edits (never silently overwrite) |
-| `brief_attach` / `brief_detach` | Apply the active Brief to chat context or detach cleanly |
-| `brief_export_md` | Export clean bilingual `.md` directly to `~/Downloads/` |
-| `stop_doing_list` / `stop_doing_add` / `stop_doing_update` / `guardrail_override` | Manage persistent Rules and audited Overrides |
+The [DeepSeek Harness native sidebar 0.3.6](https://github.com/Goderbug/brif/releases/download/v0.4.0/brif-dsh-0.3.6.tgz) ships separately and lacks the v0.7.0 features.
 
----
-
-## Development
-
-```bash
-npm install
-npm run build:ui   # Bundles ui/src/* into single-file ui/dist/app.html
-npm test           # Runs end-to-end stdio JSON-RPC integration tests
-```
-
-## License
-
-[MIT](./LICENSE)
+[Installation guide](./docs/installation.md) · [MCP tools](./src/mcp/tools.mjs) · [MIT](./LICENSE)
