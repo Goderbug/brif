@@ -274,7 +274,7 @@ await run('8. 同一 clientInfo 下多会话事件回执不跨会话泄漏、不
     text: 'B 的决策',
   });
 
-  // 模拟 DSH 所有会话共用同一个 clientInfo
+  // 模拟所有会话共用同一个 clientInfo
   store.registerConsumer('mcp:same-client');
   store.registerConsumer('legacy-no-session');
 

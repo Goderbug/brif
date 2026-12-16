@@ -23,14 +23,20 @@ try {
   fs.mkdirSync(process.env.CODEX_HOME);
   fs.mkdirSync(project);
   process.chdir(project);
-  for (const file of ['skills/brief/SKILL.md','ui/dist/app.html','hooks/session-bridge.mjs','mcp_config.json','src/adapters/codex.mjs']) {
+  for (const file of ['skills/brief/SKILL.md','ui/dist/app.html','src/adapters/codex-hook.mjs','installer/doctor.mjs','src/adapters/codex.mjs']) {
     assert(fs.statSync(path.join(root,file)).size>0,file);
   }
   const cli = action => run(process.execPath,bin,action,'codex');
   const { withCodex } = await import(pathToFileURL(path.join(root,'installer/doctor.mjs')));
+  const first=run(process.execPath,bin,'setup');
+  assert.match(first,/Apply to chat/);
+  if (/untrusted/.test(first)) assert.match(first,/Action needed[\s\S]*\/hooks/);
   cli('install');
-  cli('install');
-  console.log(cli('doctor'));
+  run(process.execPath,bin,'setup');
+  const check=run(process.execPath,bin,'doctor');
+  assert.match(check,/PASS brief Skill/);
+  assert.match(check,/PASS UI content and version/);
+  console.log(check);
   await withCodex(async rpc => {
     const hooks = (await rpc('hooks/list',{cwds:[project]})).data[0].hooks.filter(h => h.pluginId === 'brif@brif-local');
     assert.deepEqual(hooks.map(h=>h.eventName).sort(), ['sessionStart','userPromptSubmit']);

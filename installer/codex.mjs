@@ -86,8 +86,11 @@ export function manageCodex(action) {
     console.log('Removed plugin registration. Brief data and local source retained.');
     return;
   }
-  if (installed && previous.version !== version && action !== 'upgrade') {
-    throw Error('Managed Brif version '+previous.version+' found. Use upgrade codex.');
+  if (installed && previous.version !== version && action === 'install') {
+    throw Error('Managed Brif version '+previous.version+' found. Use setup to update it.');
+  }
+  if (previous && action === 'setup' && previous.version.localeCompare(version, 'en', {numeric:true}) > 0) {
+    throw Error('Brif '+previous.version+' is newer. Get the latest installer from https://github.com/Goderbug/brif/releases/latest');
   }
   fs.mkdirSync(home, {recursive:true});
   const stage = fs.mkdtempSync(path.join(home,'.brif-stage-'));
@@ -113,10 +116,7 @@ export function manageCodex(action) {
         fs.realpathSync(actual.transport.cwd) !== fs.realpathSync(target)) {
       throw Error('Plugin activation incomplete. Check codex mcp get brif before using this build.');
     }
-    console.log(`Installed ${plugin} ${version}. Check the current project with brif-mcp doctor codex.`);
-    if (!/^enable_mcp_apps\s+.*true\s*$/m.test(cli('features','list'))) {
-      console.log('MCP Apps not confirmed. For experimental panels, review codex features enable enable_mcp_apps.');
-    }
+    console.log(`Installed ${plugin} ${version}. Checking this project…`);
   } catch (err) {
     if (fs.existsSync(backup)) {
       if (swapped) fs.renameSync(dir,stage);

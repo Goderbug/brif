@@ -11,14 +11,14 @@ const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'brif-guard-'));
 try {
   const store = new BriefStore(temp);
   const prev = store.recordDelta({workspace:'/example', type:'established', text:'private workspace'});
-  const profile = createAdapter({host:'antigravity'}, '');
+  const profile = createAdapter({host:'codex'}, '');
   assert.equal(profile.resolve({sessionId:'stale'}, {conversationId:'live'}).scope.sessionId,'live');
-  assert.equal(profile.pane['com.google.antigravity/ui'].entrypoints[0].type,'aux_pane');
+  assert.equal(profile.pane['openai/ui'].entrypoints[0].type,'thread');
   assert.equal(createAdapter({},'').resolve({workspace:'a'}).missing,false);
   const batch = ['brief_open','brief_get_state','brief_record_delta','brief_select','brief_create','brief_attach','brief_detach','stop_doing_add'].map((name,id) =>
     JSON.stringify({id,method:'tools/call',params:{name, arguments:{id:prev.brief.id, title:'x',type:'established',text:'x'}}}));
-  for (const host of ['codex','antigravity']) {
-    const out = spawnSync(process.execPath,['bin/brif-mcp.mjs','--host='+host,'--workspace=/example','--data_dir='+temp],
+  {
+    const out = spawnSync(process.execPath,['bin/brif-mcp.mjs','--host=codex','--workspace=/example','--data_dir='+temp],
       {input:batch.join('\n')+'\n',encoding:'utf8'});
     assert.equal(out.status,0,out.stderr);
     const replies = out.stdout.trim().split('\n').map(s=>JSON.parse(s).result);

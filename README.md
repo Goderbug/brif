@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.png" alt="Brif · Compound your clarity. Think clearly together. Give your agent a brief to act on. The sidebar shows a three-step guide, a video idea awaiting review and a Clip of the original notes." width="100%">
+  <img src="./assets/brif-readme-banner.png" alt="Brif for Codex · Compound your clarity. Think clearly together. Give your agent a brief to act on. The sidebar shows a three-step guide, a video idea awaiting review and a Clip of the original notes." width="100%">
 </p>
 
 <p align="center">
-  <a href="./README.zh-CN.md">简体中文</a> · <a href="#install">Install</a> · <a href="./CHANGELOG.md">Changelog</a>
+  <a href="./README.zh-CN.md">简体中文</a> · <a href="#install">Install</a> · <a href="https://github.com/Goderbug/brif/releases/download/v0.8.0/Brif-demo-0.8.0.mp4">55s demo ↓ MP4</a> · <a href="./assets/media/">Screenshots</a> · <a href="./CHANGELOG.md">Changelog</a>
 </p>
 
-**Brif keeps track of decisions, assumptions and useful references alongside your AI chat.** When the direction is clear enough, hand the brief to your agent and get started.
+**Brif keeps a decision log beside your Codex chat. Review AI assumptions and save useful text, code or diagrams as you go.** When the direction is clear enough, hand the brief to your agent and get started.
 
 ## Start with something you’re unsure about
 
@@ -22,7 +22,7 @@ Suppose you want to share something you just learned but haven’t started writi
 
 1. **Check the decision.** Look for “Write a three-step guide for beginners” in the sidebar. Double-click to correct it if needed.
 2. **Review the assumption.** Want to test the guide on its own? Choose **Drop** on the video suggestion.
-3. **Save the source.** Select **＋ Clip** and paste the notes from your first successful try. **All** shows a one-line bookmark. Switch to **Active** to focus on the decisions.
+3. **Save the source.** Select **Add clip** and paste the notes from your first successful try. **All** shows a one-line bookmark. Switch to **Active** to focus on the decisions.
 
 ## Hand this version to your agent
 
@@ -35,60 +35,35 @@ Ask a beginner to try the guide. Wherever they get stuck, pick up the conversati
 <details>
 <summary>How do I keep the scope fixed for this task?</summary>
 
-In v0.7.0, hand off a copy manually. The Markdown export includes confirmed decisions, pending items, dropped ideas and rules. Copy any Clip text separately. Rename the file before exporting again to avoid overwriting it. To keep later discussion separate, send the copy in a new conversation and leave the live Brief detached there.
+Hand off a copy manually. The Markdown export includes confirmed decisions, pending items, dropped ideas and rules. Copy any Clip text separately. Rename the file before exporting again to avoid overwriting it. To keep later discussion separate, send the copy in a new conversation and leave the live Brief detached there.
 
 </details>
 
 ## Install
 
-[Download Brif v0.7.0](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) · Node.js 20+ · [Checksums](https://github.com/Goderbug/brif/releases/download/v0.7.0/SHA256SUMS)
-
-<details>
-<summary><strong>Codex desktop / CLI</strong></summary>
-
-Use a Codex CLI that supports local plugins. Extract the download and run this from your project with the actual path. For a managed upgrade, replace `install` with `upgrade`.
+Use **Codex desktop**, the [Codex CLI](https://developers.openai.com/codex/cli/) with plugin support, and Node.js 20+ with npm. From your project folder, run this in a terminal to install or update Brif.
 
 ```sh
-node /path/to/package/bin/brif-mcp.mjs install codex
+npx --yes https://github.com/Goderbug/brif/releases/download/v0.8.0/brif-codex-0.8.0.tgz setup
 ```
 
-In the Codex CLI, run `/hooks` to review and trust Brif’s `SessionStart` and `UserPromptSubmit` hooks. Reopen the conversation and choose **Open Brief**. Automatic sync requires trusted hooks.
+1. **Check the installer output.** If MCP Apps is off and the installer shows a command to enable it, run that command for the sidebar.
+2. **Review the two hooks.** Start `codex` in the same folder and enter `/hooks`. Review Brif’s `SessionStart` and `UserPromptSubmit` commands and trust them to enable sync.
+3. **Try a new chat.** Restart Codex desktop, ask **“Open Brif”** and click **Apply to chat**. Send “Let’s write a three-step guide. Maybe add a video.” Check for one decision and one suggestion you can confirm or drop.
 
-Run `node /path/to/package/bin/brif-mcp.mjs doctor codex` to check Skill discovery and hook status.
+If the panel opens but stays empty, rerun the command with `doctor` instead of `setup`. [Manual installation, troubleshooting and removal](./docs/installation.md) · [Release and checksums](https://github.com/Goderbug/brif/releases/tag/v0.8.0)
 
-Use the [marketplace bundle](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-codex-0.7.0.tgz) only if you manage a local marketplace manually. Choose one installation method. See [migration notes](./docs/installation.md) for existing manual registrations.
+## Find a previous Brief
 
-</details>
-
-<details>
-<summary><strong>Antigravity</strong></summary>
-
-Place the extracted `package` directory at `~/.gemini/config/plugins/brif`. Check that `brif/plugin.json` exists. Enable Brif in Plugins Manager and type `/brief` in chat.
-
-</details>
+Click the title to search or create a Brief. You can preview a result without interrupting the current chat. **Switch to this Brief** pauses recording in this chat. Select **Apply to chat** when you want to continue.
 
 <details>
-<summary><strong>Cursor, Claude Code, Windsurf and other MCP clients</strong></summary>
+<summary>See the switcher</summary>
 
-Adapt this configuration to your host. Use the absolute path to the extracted package.
-
-```json
-{
-  "mcpServers": {
-    "brif": {
-      "command": "node",
-      "args": ["/path/to/package/bin/brif-mcp.mjs"]
-    }
-  }
-}
-```
-
-Panels depend on the client’s MCP Apps support. Automatic capture also requires the [brief Skill](./skills/brief/SKILL.md). Keep existing data paths and launch options when upgrading.
+![Search the list and preview another Brief without switching](./assets/media/switcher.png)
 
 </details>
 
-**Check that capture works.** After applying Brif to the chat, look for your first decision in the sidebar. If it’s missing, check [Skill and hook discovery](./docs/installation.md).
+Brif stores files locally in `~/.brif` by default. Applying a Brief shares a summary with Codex. Clip text stays out of automatic summaries and Markdown exports.
 
-The [DeepSeek Harness native sidebar 0.3.6](https://github.com/Goderbug/brif/releases/download/v0.4.0/brif-dsh-0.3.6.tgz) ships separately and lacks the v0.7.0 features.
-
-[Installation guide](./docs/installation.md) · [MCP tools](./src/mcp/tools.mjs) · [MIT](./LICENSE)
+[Source](./src/) · [MIT license](./LICENSE)

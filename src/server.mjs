@@ -29,7 +29,7 @@ let explicitConsumerId = null;
 let explicitSessionId = null;
 /** Optional default workspace path for L2 project-level Brief scoping when sessionId is absent. */
 let explicitWorkspace = null;
-/** Optional host identifier (e.g. antigravity, dsh, claude-code) stored as binding metadata. */
+/** Optional host identifier stored as binding metadata. */
 let explicitHost = null;
 /** When true (--session_mode=strict), a missing session permits only unbound reads. */
 let strictSession = false;
@@ -232,6 +232,18 @@ function handleToolCall(name, args = {}, meta = null) {
     switch (name) {
       case 'brief_open':
       case 'brief_get_state':
+        if (name === 'brief_get_state' && args.previewId !== undefined) {
+          if (missing) throw Error('SESSION_REQUIRED: Open Brif in a conversation.');
+          const b = store.getState().briefs.find(row=>row.id === args.previewId);
+          if (!b) throw Error('Brief not found.');
+          // No binding change, event consumption, model context or Clip bodies.
+          const preview = {
+            id:b.id, title:b.title, updatedAt:b.updatedAt, revision:b.revision || 0,
+            commits:b.commits.filter(c=>!c.supersededBy).map(({type,text})=>({type,text})),
+            clips:(b.clips || []).map(({title})=>({title})),
+          };
+          return {content:[{type:'text',text:'Preview only.'}],structuredContent:{sessionId,preview}};
+        }
         snapshot = readSnapshot();
         break;
       case 'brief_confirmed_action':
@@ -319,7 +331,7 @@ function handleToolCall(name, args = {}, meta = null) {
         prefix = `Created new draft Brief "${snapshot.brief.title}". Previous Briefs preserved.`;
         break;
       case 'brief_select':
-        snapshot = store.selectBrief(args.id, scopeOpts);
+        snapshot = store.selectBrief(args.id, withSession);
         prefix = `Switched active Brief to "${snapshot.brief.title}".`;
         break;
       case 'stop_doing_list': {

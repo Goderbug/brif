@@ -1,5 +1,4 @@
-// Replay the same tool decisions through both adapters. This exercises delivery,
-// not the model's choice of tool when it sees a natural-language prompt.
+// Check that each change reaches the next Codex turn exactly once.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,45 +13,41 @@ function run(file, input) {
     input:JSON.stringify(input),encoding:'utf8',env:{...process.env, BRIF_DATA_DIR:dir},
   }));
 }
-function parity(pattern) {
+function expectContext(pattern) {
   const codex=run('src/adapters/codex-hook.mjs',{session_id:scope.sessionId, hook_event_name:'UserPromptSubmit'});
-  const agy=run('hooks/session-bridge.mjs',{conversationId:scope.sessionId,hookEventName:'PreInvocation',invocationNum:0});
-  const c=codex.hookSpecificOutput?.additionalContext || '';
-  const a=agy.injectSteps?.[0].systemMessage.systemMessage || '';
-  if (!pattern) return assert.deepEqual([c,a],['','']);
+  const c = codex.hookSpecificOutput?.additionalContext || '';
+  if (!pattern) return assert.equal(c, '');
   if (!c.includes('[brif inactive]')) {
     assert.match(c,/brief Skill/);
-    assert.doesNotMatch(c,/clear new decisions only/);
-    assert.equal(JSON.parse(c.split('\n').at(-1)),a);
-  }
-  assert.match(a,pattern);
+    assert.match(JSON.parse(c.split('\n').at(-1)),pattern);
+  } else assert.match(c,pattern);
 }
 try {
   const store=new BriefStore(dir);
   const expectedBriefId=store.attachBrief(scope).brief.id;
   const guarded={...scope,expectedBriefId};
   store.registerConsumer('mcp-test',scope);
-  parity(/ACTIVE BRIEF/);
+  expectContext(/ACTIVE BRIEF/);
   const record=(type,text)=>store.recordDelta({...guarded,type,text}).brief.commits.find(c=>c.text===text).id;
   record('established','首版只做 Mac');
-  parity(/Confirmed:.*首版只做 Mac/s);
+  expectContext(/Confirmed:.*首版只做 Mac/s);
   const menu=record('assumed','考虑菜单栏入口');
-  parity(/AI Assumed.*考虑菜单栏入口/s);
+  expectContext(/AI Assumed.*考虑菜单栏入口/s);
   const mode=record('assumed','默认开启预览');
-  parity(/AI Assumed.*默认开启预览/s);
+  expectContext(/AI Assumed.*默认开启预览/s);
   store.triageCommit({...scope,origin:'human',id:mode,action:'confirm'});
-  parity(/用户确认了：默认开启预览.*Confirmed:.*默认开启预览/s);
-  parity();
+  expectContext(/用户确认了：默认开启预览.*Confirmed:.*默认开启预览/s);
+  expectContext();
   store.triageCommit({...scope,origin:'human',id:menu,action:'kill',reason:'不需要额外入口'});
-  parity(/用户排除了：考虑菜单栏入口.*Ruled Out:.*考虑菜单栏入口/s);
+  expectContext(/用户排除了：考虑菜单栏入口.*Ruled Out:.*考虑菜单栏入口/s);
   assert.deepEqual(store.consumeEvents('mcp-test',{...scope,briefId:expectedBriefId}).map(e=>e.action),['confirm','kill']);
   record('turn','开始做安装体验');
-  parity(/Latest direction: 开始做安装体验/);
-  parity();
+  expectContext(/Latest direction: 开始做安装体验/);
+  expectContext();
   store.detachBrief({...scope,origin:'human'});
-  parity(/停止了应用/);
-  parity();
+  expectContext(/brif inactive.*Stop automatic capture/);
+  expectContext();
   assert.throws(()=>store.triageCommit({...guarded,id:menu,action:'confirm'}),/STALE_BINDING/);
   assert.throws(()=>store.recordDelta({...guarded,type:'assumed',text:'late'}),/STALE_BINDING/);
-  console.log('PASS both host hooks deliver matching decisions, assumptions, panel receipts and phase changes');
+  console.log('PASS Codex receives decisions, assumptions, panel receipts and phase changes');
 } finally {fs.rmSync(dir,{recursive:true,force:true});}

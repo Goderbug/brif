@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.zh-CN.png" alt="Brif · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
+  <img src="./assets/brif-readme-banner.zh-CN.png" alt="Brif for Codex · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <a href="#安装">安装</a> · <a href="./CHANGELOG.md">更新日志</a>
+  <a href="./README.md">English</a> · <a href="#安装">安装</a> · <a href="https://github.com/Goderbug/brif/releases/download/v0.8.0/Brif-demo-0.8.0.mp4">55 秒演示 ↓ MP4</a> · <a href="./assets/media/">截图</a> · <a href="./CHANGELOG.md">更新日志</a>
 </p>
 
-**Brif 在你与 AI 的对话中，逐步整理决定、假设和有价值的参考。** 当方向足够清晰，就可以把这份 Brief 交给 Agent，开始行动。
+**Brif 是 Codex 的决策侧栏。边聊边看清已定的事、待确认的推测和有用的参考。** 当方向足够清晰，就可以把这份 Brief 交给 Agent，开始行动。
 
 ## 从一件拿不准的事开始
 
@@ -22,7 +22,7 @@
 
 1. **记下已定的事。** 在侧栏核对「写一份新手能照做的三步指南」。有遗漏，双击正文就能改。
 2. **核对 AI 推测。** 想先试试文字够不够用？看到「再录一段演示视频」时，点「排除」。
-3. **留下有用的原文。** 点「＋ 摘录」，粘贴第一次成功时的操作笔记。「全部」里只占一行书签，切到「仅当前」就能专心看决定。
+3. **留下有用的原文。** 点「添加摘录」，粘贴第一次成功时的操作笔记。「全部」里只占一行书签，切到「仅当前」就能专心看决定。
 
 ## 把这一版交给 Agent
 
@@ -35,60 +35,35 @@
 <details>
 <summary>怎样固定本轮范围？</summary>
 
-v0.7.0 通过手动交接保留这一版。导出的 Markdown 包含已确认、待确认、已排除和规则，摘录原文需单独复制。再次导出前给旧文件改名，避免同名覆盖。如果还想继续讨论，可以另开对话发送副本，不在新对话中应用原 Brief。
+发送导出的副本即可。导出的 Markdown 包含已确认、待确认、已排除和规则，摘录原文需单独复制。再次导出前给旧文件改名，避免同名覆盖。如果还想继续讨论，可以另开对话发送副本，不在新对话中应用原 Brief。
 
 </details>
 
 ## 安装
 
-[下载 Brif v0.7.0 主包](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-mcp-0.7.0.tgz) · Node.js 20+ · [校验值](https://github.com/Goderbug/brif/releases/download/v0.7.0/SHA256SUMS)
-
-<details>
-<summary><strong>Codex 桌面端 / CLI</strong></summary>
-
-需要支持本地插件的 Codex CLI。解压主包，在目标项目中运行以下命令，把示例路径换成实际路径。已用安装器安装的用户把 `install` 换成 `upgrade`。
+准备好 **Codex 桌面端**、支持插件的 [Codex CLI](https://developers.openai.com/codex/cli/) 和自带 npm 的 Node.js 20+。在项目目录打开终端，用同一条命令安装或升级 Brif。
 
 ```sh
-node /path/to/package/bin/brif-mcp.mjs install codex
+npx --yes https://github.com/Goderbug/brif/releases/download/v0.8.0/brif-codex-0.8.0.tgz setup
 ```
 
-在 Codex CLI 中输入 `/hooks`，检查并信任 Brif 的 `SessionStart` 和 `UserPromptSubmit`，重开对话，选择 **Open Brief**。未信任时自动同步不可用。
+1. **看安装结果。** 如果提示 MCP Apps 未启用，并给出了开启命令，按提示执行以使用侧栏。
+2. **审核两个 Hook。** 在同一目录启动 `codex`，输入 `/hooks`。查看 Brif 的 `SessionStart` 和 `UserPromptSubmit` 命令，信任后即可启用同步。
+3. **试一次记录。** 重启 Codex 桌面端，新开对话说「打开 Brif」，点「应用到对话」。发送「先写一份三步指南，也许再录个视频」。检查是否出现一条已确认的决定和一条可以确认或排除的推测。
 
-要检查 Skill 和 Hook 状态，运行 `node /path/to/package/bin/brif-mcp.mjs doctor codex`。
+如果侧栏打开了却没有记录，把命令末尾的 `setup` 换成 `doctor` 再运行。[手动安装、排查与卸载](./docs/installation.md#中文) · [发布包与校验值](https://github.com/Goderbug/brif/releases/tag/v0.8.0)
 
-仅手动管理本地插件市场时选用[市场包](https://github.com/Goderbug/brif/releases/download/v0.7.0/brif-codex-0.7.0.tgz)。两种安装方式选一个即可。已有手动注册请先阅读[迁移说明](./docs/installation.md)。
+## 找回以前的 Brief
 
-</details>
-
-<details>
-<summary><strong>Antigravity</strong></summary>
-
-把主包解压出的 `package` 目录放到 `~/.gemini/config/plugins/brif`，确保 `brif/plugin.json` 存在。打开 Plugins Manager，启用 Brif，再在对话中输入 `/brief`。
-
-</details>
+点击标题即可搜索或新建。点一条结果先看预览，当前对话继续照常记录。确认「切换到这份 Brief」后，本对话暂停记录。想继续记录时，再点「应用到对话」。
 
 <details>
-<summary><strong>Cursor、Claude Code、Windsurf 等</strong></summary>
+<summary>查看搜索和预览界面</summary>
 
-按宿主要求配置 MCP 服务。将路径替换为主包解压后的绝对路径。
-
-```json
-{
-  "mcpServers": {
-    "brif": {
-      "command": "node",
-      "args": ["/path/to/package/bin/brif-mcp.mjs"]
-    }
-  }
-}
-```
-
-侧栏取决于宿主的 MCP Apps 支持。自动记录还需要宿主加载 [brief Skill](./skills/brief/SKILL.md)。升级时保留原有数据目录和启动参数。
+![搜索历史 Brief，确认切换前保留当前对话的记录状态](./assets/media/switcher.png)
 
 </details>
 
-**验证自动记录。** 应用到对话后，说出一条明确的决定。如果侧栏没有出现这条记录，请检查 [Skill 与 Hook](./docs/installation.md)。
+Brif 默认将文件保存在本机 `~/.brif`。应用后，Codex 会收到这份 Brief 的摘要。摘录原文不进入自动摘要或 Markdown 导出。
 
-DeepSeek Harness [原生侧栏 0.3.6](https://github.com/Goderbug/brif/releases/download/v0.4.0/brif-dsh-0.3.6.tgz) 独立发布，未包含 v0.7.0 新功能。
-
-[安装与使用指南](./docs/installation.md) · [MCP 工具](./src/mcp/tools.mjs) · [MIT](./LICENSE)
+[源代码](./src/) · [MIT 许可](./LICENSE)

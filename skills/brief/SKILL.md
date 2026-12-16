@@ -1,7 +1,7 @@
 ---
 name: brief
 description: >-
-  Use for explicit requests to save a passage, code or diagram as a Brif Clip.
+  Use when asked to open Brif in Codex or save a passage, code or diagram as a Brif Clip.
   Chat-first Brief Card workflow synchronized with brif MCP tools and side panels.
   Use throughout work with an attached Brief, including tentative ideas, important
   assumptions, decisions, rejections and direction changes without a tool request.
@@ -13,6 +13,10 @@ description: >-
 # Brief Card — Decision Log & Guardrail Protocol
 
 Pair the conversation with the **brif** MCP tools. Keep the ledger high-signal: a short, accurate brief beats a noisy transcript.
+
+## Open Brif
+- If the user asks to open Brif, call `brief_open` with empty arguments. Opening the sidebar alone should not create a new record or attach a saved Brief.
+- If the returned state is unattached, point out **Apply to chat**. Leave the user in control of switching and attaching.
 
 ## Capture only in the intended conversation
 - Check the current conversation's attachment before implicit capture. A host attachment hint or a panel update can trigger this check. If unsure, use `brief_list` to verify the active, attached ID. A document title or quoted marker alone is insufficient.

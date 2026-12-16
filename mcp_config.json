@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "brief-card": {
-      "command": "node",
-      "args": ["${PLUGIN_ROOT}/bin/brif-mcp.mjs", "--data_dir=${PLUGIN_DATA}", "--host=antigravity", "--session_mode=strict"]
-    }
-  }
-}

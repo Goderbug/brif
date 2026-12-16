@@ -46,7 +46,7 @@ export function createTools({ resourceUri: APP_URI, pane: PANE_META }) {
       name: 'brief_open',
       title: 'Open Brief',
       description:
-        'Open or refresh the active Brief (renders an interactive side pane on MCP App hosts, or returns a structured Markdown view on text-only hosts). Call with `{}` to view confirmed decisions, AI assumptions, dropped items, and active rules.',
+        'Open Brif in a Codex chat or refresh the current sidebar. Opening it does not start recording. Call with `{}` to view confirmed decisions, AI assumptions, dropped items, and active rules.',
       inputSchema: { type: 'object', properties: {} },
       _meta: PANE_META,
     },
@@ -277,6 +277,9 @@ export function createTools({ resourceUri: APP_URI, pane: PANE_META }) {
         type: 'object',
         properties: {
           id: { type: 'string' },
+          expectedSessionId: { type: 'string' },
+          expectedBriefId: { type: 'string' },
+          expectedRevision: { type: 'integer' },
           origin: { type: 'string', enum: ['agent', 'human'] },
         },
         required: ['id'],
@@ -340,8 +343,8 @@ export function createTools({ resourceUri: APP_URI, pane: PANE_META }) {
     {
       name: 'brief_get_state',
       title: 'Get Brief State (App Only)',
-      description: 'App-only tool to fetch the latest Brief and Stop Doing state.',
-      inputSchema: { type: 'object', properties: {} },
+      description: 'Fetch the current state, or a read-only preview of one saved Brief without changing the selection.',
+      inputSchema: { type: 'object', properties: { previewId:{ type:'string', minLength:1 } } },
       _meta: APP_ONLY_META,
     },
   ].map((tool) => ({

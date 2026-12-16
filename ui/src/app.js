@@ -1,3 +1,4 @@
+import { briefName, createSwitcher, bindSwitcher } from './switcher.js';
 import {
   App,
   applyDocumentTheme,
@@ -12,7 +13,6 @@ const I18N = {
     connecting: '正在连接 brif…',
     actionFailed: '操作失败',
     defaultTitle: '新 Brief',
-    newBriefPrefix: '新 Brief',
     guardrailLib: '规则库',
     guardrailLibTitle: '规则库',
     backToBrief: '← 返回',
@@ -23,7 +23,8 @@ const I18N = {
     goConfirm: '去确认',
     forceAttach: '仍要应用',
     emptyTitle: '尚未记录任何决定',
-    emptyDesc: '从标题菜单选择已有 Brief，或应用到当前对话。写入的决定会显示在这里。',
+    emptyDesc: '点「应用到对话」开始记录，或点标题预览已有的 Brief。',
+    emptyAttached: '试着在 Codex 里说「先写一份三步指南，也许再录个视频」。在这里核对决定和待确认的想法。',
     legendSettled: '已确认',
     legendAssumed: 'AI 推测',
     legendKilled: '已排除',
@@ -103,7 +104,6 @@ const I18N = {
     connecting: 'Connecting to brif…',
     actionFailed: 'Action failed',
     defaultTitle: 'New Brief',
-    newBriefPrefix: 'New Brief',
     guardrailLib: 'Rules',
     guardrailLibTitle: 'Rules',
     backToBrief: '← Back',
@@ -114,7 +114,8 @@ const I18N = {
     goConfirm: 'Review',
     forceAttach: 'Apply anyway',
     emptyTitle: 'No decisions yet',
-    emptyDesc: 'Choose a saved Brief from the title menu or apply this one to the conversation. Saved decisions appear here.',
+    emptyDesc: 'Choose Apply to chat to start, or click the title to preview a saved Brief.',
+    emptyAttached: 'Try saying “Let’s write a three-step guide. Maybe add a video.” Check here for a decision and a pending idea.',
     legendSettled: 'Confirmed',
     legendAssumed: 'Assumed',
     legendKilled: 'Dropped',
@@ -223,6 +224,9 @@ const BRIF_ICON_SVG = `<svg viewBox="0 0 36 56" fill="currentColor" shape-render
 const BRIF_LOGO_SVG = `<svg viewBox="0 0 108 56" fill="currentColor" shape-rendering="crispEdges" aria-label="brif"><rect x="84" y="20" width="8" height="8"/><rect x="92" y="12" width="8" height="8"/><rect x="100" y="4" width="8" height="8"/><rect x="92" y="28" width="8" height="8"/><rect x="92" y="36" width="8" height="8"/><rect x="92" y="48" width="8" height="8"/><rect x="100" y="20" width="8" height="8"/><rect x="96" y="8" width="4" height="4"/><rect x="96" y="4" width="4" height="4"/><rect x="92" y="8" width="4" height="4"/><rect x="92" y="44" width="4" height="4"/><rect x="96" y="44" width="4" height="4"/><rect x="44" y="24" width="8" height="8"/><rect x="56" y="20" width="8" height="8"/><rect x="44" y="32" width="8" height="8"/><rect x="44" y="40" width="8" height="8"/><rect x="44" y="48" width="8" height="8"/><rect x="52" y="24" width="4" height="4"/><rect x="52" y="28" width="4" height="4"/><rect x="48" y="20" width="4" height="4"/><rect x="44" y="20" width="4" height="4"/><rect x="70" y="24" width="8" height="8"/><rect x="70" y="32" width="8" height="8"/><rect x="70" y="40" width="8" height="8"/><rect x="70" y="48" width="8" height="8"/><rect x="70" y="8" width="8" height="8"/><rect x="74" y="20" width="4" height="4"/><rect x="70" y="20" width="4" height="4"/>${BRIF_B_RECTS}</svg>`;
 
 const SVG = {
+  rules: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 0 1 4.5 2H13v12H4.5a1.5 1.5 0 0 1 0-3H13M3 3.5v9M6 5h4"/></svg>',
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="m10.5 10.5 3.5 3.5"/></svg>',
+  addClip: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12.5 8.5V14L7.7 11l-4.8 3V3a1 1 0 0 1 1-1h4.5M12.5 1.5v5M10 4h5"/></svg>',
   clip: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5h8v11L7 10l-4 2.5z"/></svg>',
   established: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 2.5v7M2.5 6h7"/></svg>',
   assumed: '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.3 4.3a1.8 1.8 0 0 1 3.4.7c0 1.1-1.7 1.3-1.7 2.4"/><circle cx="6" cy="9.6" r="0.6" fill="currentColor" stroke="none"/></svg>',
@@ -244,6 +248,7 @@ let snapshot = null;
 let view = 'brief'; // 'brief' | 'stopDoing'
 let filterMode = 'full'; // 'full' | 'active' | 'clips'
 let menuOpen = false;
+let switcher;
 let renamingTitle = false;
 let otherOpen = false;
 let overridingId = null;
@@ -467,7 +472,7 @@ async function pinToChat(id, label, value) {
 }
 
 const label = (zh, en) => lang === 'zh' ? zh : en;
-let clipPage = null;
+let clipPanel = null;
 let listOffset = 0;
 const clipScope = () => JSON.stringify([snapshot?.sessionId, snapshot?.brief?.id]);
 const kindLabel = c => c.kind === 'diagram' ? label('流程图','Diagram') : c.kind === 'code' ? label('代码','Code') : label('文字','Text');
@@ -492,56 +497,79 @@ function clipText(text, raw = false) {
     : `<span class="clip-prose">${esc(s.replace(/^\n+|\n+$/g,''))}</span>`).join('');
 }
 function clipList(clips) {
-  return clips.length ? [...clips].reverse().map(c=>`
-    <button type="button" class="clip-card" data-open-clip="${esc(c.id)}">
-      <span>${SVG.clip} ${kindLabel(c)} · ${c.lines} ${label('行','lines')}</span>
-      <strong>${esc(c.title)}</strong>
-      <small>${new Date(c.createdAt).toLocaleString(lang === 'zh' ? 'zh-CN':'en', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}　↗</small>
-    </button>`).join('') : `<div class="empty-state"><p class="empty-title">${label('还没有摘录','No clips yet')}</p><p class="empty-desc">${label('复制值得保留的文字或流程图，在这里粘贴。','Copy a passage or diagram and paste it here.')}</p></div>`;
+  return clips.length ? [...clips].reverse().map(c=>clipRow(c,true)).join('') :
+    `<div class="empty-state"><p class="empty-title">${label('还没有摘录','No clips yet')}</p><p class="empty-desc">${label('复制值得保留的文字或流程图，在这里粘贴。','Copy a passage or diagram and paste it here.')}</p></div>`;
 }
-function renderClipPage(p) {
+function clipRow(c, card=false) {
+  const open = clipPanel?.clip?.id===c.id;
+  const stamp = card && new Date(c.createdAt).toLocaleString(lang === 'zh' ? 'zh-CN':'en', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const title = `<span class="clip-title">${esc(c.title)}</span>${SVG.caretDown}`;
+  const button = `<button type="button" class="${card?'clip-card':'clip-link'}" data-open-clip="${esc(c.id)}" aria-expanded="${open}">
+    ${card ? `<span class="clip-meta">${SVG.clip} ${kindLabel(c)} · ${c.lines} ${label('行','lines')}<time>${esc(stamp)}</time></span>` : ''}
+    ${title}
+  </button>`;
+  return `<div class="${card?'clip-list-row':'clip-flow-row'}">${button}${open?renderClip(clipPanel):''}</div>`;
+}
+function renderClip(p) {
   const c = p.clip;
-  const action = (name,zh,en,cls='mini-btn') => `<button class="${cls}" data-clip-action="${name}" ${busy?'disabled':''}>${label(zh,en)}</button>`;
-  return `<header class="pane-head">
-    <div class="head-top">${action('back','‹ 返回','‹ Back','nav-link')}
-    <span class="clip-caption">${esc(snapshot.brief?.title || t('defaultTitle'))}</span>
-    ${c ? action('rename','改标题','Rename','nav-link') : ''}</div>
-    ${c && !p.edit ? `<h2 class="clip-title">${esc(c.title)}</h2>` :
-      `<input class="text-input" id="clipTitle" maxlength="100" value="${esc(p.title)}" placeholder="${label('标题（留空取首行）','Title (defaults to first line)')}">`}
-    ${c && p.edit ? action('update','保存标题','Save title') : ''}
-    ${c ? `<div class="filter-row"><span class="clip-caption">${kindLabel(c)} · ${c.lines} ${label('行','lines')}</span>
-       ${p.raw ? action('toggle','适配阅读','Fit view') : action('toggle','查看原文','Original')}</div>` : ''}
-    </header>
-    ${errorText ? `<div class="err-banner" role="alert">${esc(errorText)}</div>` : ''}
-    ${c ? `<section class="timeline-wrap clip-reader ${p.raw ? '' : 'fit'}">${clipText(c.text,p.raw)}</section>` :
-    `<textarea id="clipBody" spellcheck="false" wrap="off" placeholder="${label('粘贴文字、代码或文字流程图…','Paste text, code or a text diagram…')}">${esc(p.text)}</textarea>
-    <div class="clip-note">${label('保留原文排版，仅在主动引用时发送到对话。','Formatting is preserved. Only quoted clips go to chat.')}</div>`}
-    <footer class="pane-foot clip-actions">${!c ? action('back','取消','Cancel') + action('save','保存摘录','Save clip','attach-btn') :
-      p.remove ? action('cancel','取消','Cancel') + action('delete','确认删除摘录','Delete clip','mini-btn kill') :
-      action('remove','删除','Delete','nav-link') + action('copy','复制原文','Copy') + action('quote','引用到对话','Quote','attach-btn')}</footer>
-    ${toast ? `<div class="undo-toast" role="status">${esc(toast.msg)}</div>` : ''}`;
+  const action = (name,zh,en,cls='nav-link') => `<button type="button" class="${cls}" data-clip-action="${name}" ${busy?'disabled':''}>${label(zh,en)}</button>`;
+  const title = `<input class="text-input" id="clipTitle" maxlength="100" value="${esc(p.title)}" aria-label="${label('摘录标题','Clip title')}" placeholder="${label('标题（留空取首行）','Title (defaults to first line)')}">`;
+  if (!c) return `<div class="clip-compose">
+    ${title}
+    <textarea id="clipBody" spellcheck="false" wrap="off" aria-label="${label('摘录原文','Clip text')}" placeholder="${label('粘贴文字、代码或文字流程图…','Paste text, code or a text diagram…')}"></textarea>
+    <div class="clip-actions">${action('back','取消','Cancel')}${action('save','保存摘录','Save clip','mini-btn')}</div>
+  </div>`;
+  const tools = p.edit ? title + action('cancel','取消','Cancel') + action('update','保存','Save','mini-btn') :
+    p.remove ? action('cancel','取消','Cancel') + action('delete','确认删除摘录','Delete clip','mini-btn kill') :
+    p.more ? action('rename','改标题','Rename') + action('remove','删除','Delete','nav-link clip-remove') + action('cancel','取消','Cancel') :
+    (p.raw ? action('toggle','适配阅读','Fit view') : action('toggle','原文','Original')) +
+    action('copy','复制','Copy') + action('quote','引用到对话','Quote in chat') +
+    `<button type="button" class="nav-link clip-more" data-clip-action="more" aria-label="${label('更多摘录操作','More clip actions')}">•••</button>`;
+  return `<div class="clip-inline">
+    <div class="clip-actions">${tools}</div>
+    <div class="clip-reader ${p.raw?'':'fit'}">${clipText(c.text,p.raw)}</div>
+  </div>`;
+}
+function clipTrigger(id) {
+  return [...root.querySelectorAll('[data-open-clip]')].find(btn=>btn.dataset.openClip===id);
 }
 function enterClip(clip=null,text='') {
-  listOffset = root.querySelector('.timeline-wrap')?.scrollTop || 0;
-  clipPage = {clip, text, title:clip?.title || '', scope:clipScope()};
+  const wrap = root.querySelector('.timeline-wrap');
+  const top = clip && clipTrigger(clip.id)?.getBoundingClientRect().top;
+  listOffset = wrap?.scrollTop || 0;
+  clipPanel = {clip, text, title:clip?.title || '', scope:clipScope()};
   errorText = '';
-  menuOpen = false;
   render();
-  root.querySelector('#clipBody')?.focus();
+  const next = root.querySelector('.timeline-wrap');
+  if (!clip) {
+    next.scrollTo?.({top:0,behavior:'instant'});
+    root.querySelector('#clipBody').focus({preventScroll:true});
+    return;
+  }
+  const button = clipTrigger(clip.id);
+  if (button) {
+    const box = next.getBoundingClientRect();
+    const dest = Math.max(box.top+5,Math.min(top,box.bottom-148));
+    next.scrollTo?.({top:next.scrollTop+button.getBoundingClientRect().top-dest,behavior:'instant'});
+    button.focus({preventScroll:true});
+  }
 }
 function exitClip() {
-  clipPage = null;
+  const id = clipPanel?.clip?.id;
+  clipPanel = null;
   errorText = '';
   render();
-  root.querySelector('.timeline-wrap')?.scrollTo?.({top:listOffset,behavior:'instant'});
+  if (!id) root.querySelector('.timeline-wrap')?.scrollTo?.({top:listOffset,behavior:'instant'});
+  (id ? clipTrigger(id) : root.querySelector('.clip-add'))?.focus({preventScroll:true});
 }
 async function openClip(id) {
+  if (clipPanel?.clip?.id===id) return exitClip();
   const scope = clipScope();
   const briefId = snapshot.brief.id;
   busy = true;
   try {
     const result = await app.callServerTool({name:'brief_clip_manage',arguments:withSessionArgs({action:'read',id,expectedBriefId:briefId})});
-    if (scope !== clipScope() || clipPage) return;
+    if (scope !== clipScope() || !snapshot.brief.clips.some(c=>c.id===id)) return;
     const data = result.structuredContent;
     if (result.isError || data?.clip?.id !== id || data.briefId !== briefId || (data.sessionId ?? null) !== (snapshot.sessionId ?? null)) throw Error(result.content?.[0]?.text || t('actionFailed'));
     busy = false;
@@ -550,16 +578,24 @@ async function openClip(id) {
   finally {busy = false;}
 }
 async function clipAction(action) {
-  if (action==='new') return enterClip();
-  const p = clipPage;
+  if (action==='new') {
+    if (editingClip()) return root.querySelector(clipPanel.edit ? '#clipTitle' : '#clipBody')?.focus();
+    return enterClip();
+  }
+  const p = clipPanel;
   if (!p || p.scope !== clipScope()) return;
   const c = p.clip;
   const expectedBriefId = snapshot.brief?.id || '';
   errorText = '';
   if (action==='back') return exitClip();
   if (action==='toggle') p.raw = !p.raw;
-  if (action==='rename') p.edit = !p.edit;
-  if (action==='remove' || action==='cancel') p.remove = action==='remove';
+  if (action==='more') p.more = true;
+  if (action==='rename') { p.more=false; p.edit=true; }
+  if (action==='remove') { p.more=false; p.remove=true; }
+  if (action==='cancel') {
+    p.edit=p.remove=p.more=false;
+    p.title=c.title;
+  }
   if (action==='copy' || action==='quote') {
     try {
       if (action==='copy') await navigator.clipboard.writeText(c.text);
@@ -593,14 +629,19 @@ async function clipAction(action) {
     }
   }
   render();
+  if (action==='rename') root.querySelector('#clipTitle')?.select();
+  if (['more','remove'].includes(action)) root.querySelector('.clip-inline button')?.focus();
+}
+function editingClip() {
+  return clipPanel && (!clipPanel.clip || clipPanel.edit);
 }
 root.addEventListener('input',e=>{
-  if (!clipPage) return;
-  if (e.target.id==='clipBody') clipPage.text=e.target.value;
-  if (e.target.id==='clipTitle') clipPage.title=e.target.value;
+  if (!clipPanel) return;
+  if (e.target.id==='clipBody') clipPanel.text=e.target.value;
+  if (e.target.id==='clipTitle') clipPanel.title=e.target.value;
 });
 document.addEventListener('paste',e=>{
-  if (view!=='brief' || decisionEdit || clipPage || busy || !snapshot || snapshot.needsSessionBind || menuOpen ||
+  if (view!=='brief' || decisionEdit || editingClip() || busy || !snapshot || snapshot.needsSessionBind || menuOpen ||
       e.target.closest?.('input, textarea, [contenteditable]')) return;
   const text=e.clipboardData?.getData('text/plain');
   if (text?.trim()) {e.preventDefault(); enterClip(null,text);}
@@ -651,7 +692,7 @@ function showEntryMenu(anchor,item,point) {
 }
 
 function confirmedTarget(e) {
-  if (busy || decisionEdit || clipPage || menuOpen) return;
+  if (busy || decisionEdit || editingClip() || menuOpen) return;
   const anchor = e.target.closest?.('.settled-row .node-text');
   if (!anchor) return;
   const id = anchor.closest('[data-commit-id]').dataset.commitId;
@@ -754,6 +795,24 @@ root.addEventListener('input',e=>{
 });
 document.addEventListener('keydown',e=>{
   if (e.isComposing || e.keyCode===229 || busy) return;
+  if (e.key==='Escape' && menuOpen) {
+    e.preventDefault();
+    if (switcher.preview) backToBriefs();
+    else if (switcher.creating) { switcher.creating = false; render(); }
+    else closeSwitcher();
+    return;
+  }
+  if (clipPanel && !decisionEdit && !menuOpen && !renamingTitle && !root.querySelector('.entry-menu')) {
+    if (e.key==='Escape') {
+      e.preventDefault();
+      if (clipPanel.edit || clipPanel.more || clipPanel.remove) return clipAction('cancel');
+      return exitClip();
+    }
+    if (e.key==='Enter' && e.target.id==='clipTitle' && clipPanel.edit) {
+      e.preventDefault();
+      return clipAction('update');
+    }
+  }
   if (e.key==='Escape' && root.querySelector('.entry-menu')) {
     root.querySelector('.settled-row [aria-expanded="true"]')?.focus();
     closeEntryMenu();
@@ -781,7 +840,7 @@ function buildStream(brief, activeGuardrails) {
   for (let index=0; index<=commits.length; index++) {
     while (cursor < clips.length && (clips[cursor].position <= index || index===commits.length)) {
       const clip = clips[cursor++];
-      items.push({type:'clip',id:clip.id,text:clip.title});
+      items.push({type:'clip',id:clip.id,clip});
     }
     if (index === commits.length) break;
     const c = commits[index];
@@ -814,7 +873,7 @@ function buildStream(brief, activeGuardrails) {
 }
 
 function jumpToNextPending() {
-  if (filterMode==='clips') {filterMode='full'; render();}
+  if (filterMode==='clips') {clipPanel=null; filterMode='full'; render();}
   const el = root.querySelector('[data-pending-node="1"]');
   if (!el) return;
   focusId = el.dataset.commitId || null;
@@ -822,6 +881,12 @@ function jumpToNextPending() {
   const target = root.querySelector(`[data-commit-id="${focusId}"]`);
   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
   setTimeout(() => { focusId = null; }, 950);
+}
+
+function currentName() {
+  if (!snapshot.brief) return t('defaultTitle');
+  const current = snapshot.briefs?.find(b=>b.id===snapshot.brief.id);
+  return briefName(current || snapshot.brief, label('未命名','Untitled'));
 }
 
 function renderBriefView() {
@@ -851,7 +916,7 @@ function renderBriefView() {
 
     let bodyHtml = '';
     if (item.type === 'clip') {
-      bodyHtml = `<button type="button" class="clip-link" data-open-clip="${esc(item.id)}"><span>${esc(item.text)}</span> ↗</button>`;
+      bodyHtml = clipRow(item.clip);
     } else if (item.type === 'turn') {
       bodyHtml = `<p class="turn-title">${esc(item.text)}</p>${item.reason ? `<p class="turn-reason">${esc(item.reason)}</p>` : ''}`;
     } else if (item.type === 'established') {
@@ -926,30 +991,13 @@ function renderBriefView() {
   }).join('');
 
   const isAttached = brief.status === 'attached';
-  const briefsList = snapshot.briefs || [];
   const hasBriefContent = stream.length > 0;
 
-  const menuHtml = menuOpen ? `<div class="brief-menu" role="menu">
-    <div class="brief-menu-list">
-      ${briefsList.map((b) => `<button class="brief-menu-item ${b.isActive ? 'active' : ''}" type="button" data-select-brief="${esc(b.id)}">
-        <span class="brief-menu-name">${esc(b.title)}</span>
-        ${b.status === 'attached' ? `<span class="brief-menu-badge">${esc(t('menuMounted'))}</span>` : ''}
-      </button>`).join('')}
-    </div>
-    <div class="brief-menu-sep"></div>
-    <button class="brief-menu-new" type="button" data-rename-brief="1">
-      ${SVG.edit}<span>${esc(t('menuRename'))}</span>
-    </button>
-    <button class="brief-menu-new" type="button" data-export-md="1">
-      ${SVG.download}<span>${esc(t('menuExport'))}</span>
-    </button>
-    <button class="brief-menu-new" type="button" data-toggle-lang="1">
-      ${SVG.globe}<span>${esc(t('menuLang'))}</span>
-    </button>
-    <button class="brief-menu-new" type="button" data-create-brief="1">
-      ${SVG.established}<span>${esc(t('menuNew'))}</span>
-    </button>
-  </div>` : '';
+  const name = currentName();
+  const menuHtml = menuOpen ? switcher.render(snapshot.needsSessionBind, !!snapshot.brief) : '';
+  const tabs = [
+    ['full', t('filterAll')], ['active', t('filterActive')], ['clips', label('摘录','Clips')],
+  ];
 
   const emptyStateHtml = `<div class="empty-state">
     <div class="empty-brand">
@@ -957,7 +1005,7 @@ function renderBriefView() {
       <p class="empty-slogan">Compound your clarity.</p>
     </div>
     <p class="empty-title">${esc(t('emptyTitle'))}</p>
-    <p class="empty-desc">${esc(t('emptyDesc'))}</p>
+    <p class="empty-desc">${esc(snapshot.needsSessionBind ? label('请在 Codex 对话中打开 Brif。','Open Brif in a Codex chat.') : t(isAttached ? 'emptyAttached' : 'emptyDesc'))}</p>
     <div class="empty-legend">
       <span class="legend-item"><span class="legend-dot established">${SVG.established}</span>${esc(t('legendSettled'))}</span>
       <span class="legend-item"><span class="legend-dot assumed">${SVG.assumed}</span>${esc(t('legendAssumed'))}</span>
@@ -968,28 +1016,28 @@ function renderBriefView() {
   </div>`;
 
   return `
-    <header class="pane-head">
+    <header class="pane-head brief-head">
       <div class="head-top">
         ${renamingTitle
           ? `<input class="title-edit-input" id="titleEditInput" type="text" value="${esc(brief.title || '')}" placeholder="${esc(t('titlePlaceholder'))}">`
-          : `<button class="title-switcher" type="button" data-toggle-menu="1" aria-expanded="${menuOpen}" title="${esc(t('titleHint'))}">
+          : `<button class="title-switcher" type="button" data-toggle-menu="1" aria-expanded="${menuOpen}" aria-haspopup="dialog" title="${esc(name+' · '+t('titleHint'))}" ${busy?'disabled':''}>
               <span class="brif-icon-mark">${BRIF_ICON_SVG}</span>
-              <h1 class="pane-title">${esc(brief.title || t('defaultTitle'))}</h1>
+              <h1 class="pane-title">${esc(name)}</h1>
               ${SVG.caretDown}
             </button>`}
         ${menuHtml}
         <div class="head-right">
           ${pendingCount > 0 ? `<button class="pending-jump" type="button" data-jump-pending="1">${esc(t('pendingBadge', pendingCount))}</button>` : ''}
-          <button class="nav-link" type="button" data-switch-view="stopDoing">${esc(t('guardrailLib'))}</button>
+          <button class="nav-link" type="button" data-switch-view="stopDoing" title="${t('guardrailLib')}" aria-label="${t('guardrailLib')}">${SVG.rules}<span>${esc(t('guardrailLib'))}</span></button>
         </div>
       </div>
       ${!snapshot.needsSessionBind ? `<div class="filter-row clip-filters">
-        <div class="seg" role="tablist">
-          <button class="seg-btn ${filterMode === 'full' ? 'active' : ''}" type="button" data-filter="full">${esc(t('filterAll'))}</button>
-          <button class="seg-btn ${filterMode === 'active' ? 'active' : ''}" type="button" data-filter="active">${esc(t('filterActive'))}</button>
-          <button class="seg-btn ${filterMode === 'clips' ? 'active' : ''}" type="button" data-filter="clips">${label('摘录','Clips')} ${clips.length || ''}</button>
+        <div class="seg" role="group" aria-label="${label('筛选记录','Filter entries')}">
+          ${tabs.map(([mode,title])=>`<button class="seg-btn ${filterMode===mode?'active':''}" type="button"
+            data-filter="${mode}" aria-pressed="${filterMode===mode}">${esc(title)}${mode==='clips' && clips.length ?
+              `<span class="clip-count">${clips.length>99?'99+':clips.length}</span>` : ''}</button>`).join('')}
         </div>
-        <button type="button" class="nav-link clip-add" data-clip-action="new">＋ ${label('摘录','Clip')}</button>
+        <button type="button" class="nav-link clip-add" data-clip-action="new" aria-label="${label('添加摘录','Add clip')}" ${busy?'disabled':''}>${SVG.addClip}<span>${label('添加摘录','Add clip')}</span></button>
       </div>` : ''}
     </header>
 
@@ -1005,6 +1053,7 @@ function renderBriefView() {
     ${errorText ? `<div class="err-banner"><span>${esc(errorText)}</span></div>` : ''}
 
     <section class="timeline-wrap">
+      ${clipPanel && !clipPanel.clip ? renderClip(clipPanel) : ''}
       ${filterMode === 'clips' ? clipList(clips) : visible.length ? `<div class="rail-list">${rowsHtml}</div>` : hasBriefContent ? `<p class="clip-note">${label('暂无当前决策','No current decisions')}</p>` : emptyStateHtml}
     </section>
 
@@ -1078,29 +1127,30 @@ function render() {
     return;
   }
   if (toast?.scope && toast.scope !== clipScope()) toast=null;
-  if (clipPage && (clipPage.scope !== clipScope() || (clipPage.clip && !snapshot.brief?.clips?.some(c=>c.id===clipPage.clip.id)))) clipPage=null;
+  if (clipPanel && (clipPanel.scope !== clipScope() || (clipPanel.clip && !snapshot.brief?.clips?.some(c=>c.id===clipPanel.clip.id)))) clipPanel=null;
   if (decisionEdit && decisionEdit.scope !== clipScope()) decisionEdit=null;
-  const pageKey = JSON.stringify([clipScope(),view,filterMode,clipPage?.clip?.id,!!clipPage]);
+  if (menuOpen && (switcher.scope !== clipScope() || !!switcher.locked !== !!snapshot.needsSessionBind)) menuOpen=false;
+  if (!menuOpen) switcher=null;
+  const pageKey = JSON.stringify([clipScope(),view,filterMode]);
   const offset = root.dataset.page === pageKey ? root.querySelector('.timeline-wrap')?.scrollTop : 0;
   root.dataset.page = pageKey;
-  const editor = root.querySelector('#clipBody, #clipTitle, #decisionText');
-  const focus = editor && document.activeElement === editor ? editor : null;
-  root.innerHTML = `<div class="pane">${clipPage ? renderClipPage(clipPage) : view === 'brief' ? renderBriefView() : renderStopDoingView()}</div>`;
-  if (clipPage?.clip) fitClipText();
+  const focus = root.querySelector(':is(#clipBody, #clipTitle, #decisionText, #briefSearch, #newBriefName, #titleEditInput):focus');
+  const listTop = root.querySelector('.brief-menu-list')?.scrollTop;
+  root.innerHTML = `<div class="pane">${view === 'brief' ? renderBriefView() : renderStopDoingView()}</div>`;
+  if (clipPanel?.clip) fitClipText();
   const wrap = root.querySelector('.timeline-wrap');
   if (offset && wrap) wrap.scrollTo?.({top:offset,behavior:'instant'});
-  if (clipPage && !clipPage.clip) root.querySelector('#clipBody').value = clipPage.text;
+  if (clipPanel && !clipPanel.clip) root.querySelector('#clipBody').value = clipPanel.text;
   const field = root.querySelector('#decisionText');
   if (field && decisionEdit) {
     field.value = decisionEdit.text;
     field.style.height = Math.min(Math.max(field.scrollHeight+2,75),250)+'px';
   }
-  if (focus) {
-    const next = document.getElementById(focus.id);
-    next?.focus();
-    next?.setSelectionRange(focus.selectionStart,focus.selectionEnd);
+  const menu = root.querySelector('.brief-menu');
+  if (menu) {
+    bindSwitcher(menu, switcher);
+    if (listTop && !switcher.creating) menu.querySelector('.brief-menu-list').scrollTop = listTop;
   }
-
   const titleInput = document.getElementById('titleEditInput');
   if (titleInput) {
     titleInput.focus();
@@ -1120,12 +1170,19 @@ function render() {
       }
     };
     titleInput.addEventListener('keydown', (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === 'Enter') { ev.preventDefault(); commitTitle(); }
       else if (ev.key === 'Escape') { committed = true; renamingTitle = false; render(); }
     });
     titleInput.addEventListener('blur', commitTitle);
   }
 
+  if (focus) {
+    const next = document.getElementById(focus.id);
+    if (next && focus.id === 'titleEditInput') next.value = focus.value;
+    next?.focus();
+    next?.setSelectionRange(focus.selectionStart,focus.selectionEnd);
+  }
   const stopForm = document.getElementById('stopForm');
   if (stopForm) {
     stopForm.addEventListener('submit', async (e) => {
@@ -1192,11 +1249,48 @@ async function doDetach() {
   }
 }
 
+// Only replace the dropdown. Keep the live timeline and its scroll position intact.
+function refreshMenu() {
+  const panel = root.querySelector('.brief-menu');
+  if (!panel || !menuOpen) return;
+  root.querySelector('.menu-dismiss')?.remove();
+  panel.outerHTML = switcher.render(snapshot.needsSessionBind,!!snapshot.brief);
+  bindSwitcher(root.querySelector('.brief-menu'),switcher);
+}
+function backToBriefs() {
+  switcher.restore = switcher.preview;
+  switcher.preview = null;
+  refreshMenu();
+}
+async function previewBrief(id) {
+  if (snapshot.needsSessionBind || !menuOpen) return;
+  if (id === snapshot.brief?.id) return closeSwitcher();
+  const request = {id,scroll:root.querySelector('.brief-menu-list').scrollTop};
+  switcher.preview = request;
+  refreshMenu();
+  try {
+    const response = await app.callServerTool({name:'brief_get_state',arguments:withSessionArgs({previewId:id})});
+    const data = response.structuredContent;
+    if (response.isError || data?.preview?.id!==id || (data.sessionId||'')!==(snapshot.sessionId||'')) throw Error();
+    request.data = data.preview;
+  } catch { request.error = true; }
+  if (menuOpen && switcher?.preview===request && switcher.scope===clipScope()) refreshMenu();
+}
+
+function closeSwitcher() {
+  menuOpen = false;
+  switcher = null;
+  root.querySelectorAll('.menu-dismiss, .brief-menu').forEach(n=>n.remove());
+  const trigger = root.querySelector('.title-switcher');
+  trigger?.setAttribute('aria-expanded','false');
+  trigger?.focus();
+}
+
 root.addEventListener('click', async (e) => {
   const btn = e.target.closest('button');
   if (busy) return;
   if (!btn) {
-    if (menuOpen) { menuOpen = false; render(); }
+    if (menuOpen && !e.target.closest('.brief-menu')) closeSwitcher();
     return;
   }
 
@@ -1205,35 +1299,57 @@ root.addEventListener('click', async (e) => {
     render();
     return;
   }
+  if (editingClip() && !btn.dataset.clipAction) {
+    root.querySelector(clipPanel.edit ? '#clipTitle' : '#clipBody')?.focus();
+    return;
+  }
   if (btn.dataset.entry) return handleEntry(btn);
   if (btn.dataset.clipAction) return clipAction(btn.dataset.clipAction);
   if (btn.dataset.openClip) return openClip(btn.dataset.openClip);
-  if (btn.dataset.toggleMenu) { menuOpen = !menuOpen; render(); return; }
+  if (btn.dataset.toggleMenu) {
+    if (menuOpen) return closeSwitcher();
+    switcher = createSwitcher(snapshot.briefs || [], {label,t,esc,svg:SVG,scope:clipScope(),attached:snapshot.brief?.status==='attached'});
+    menuOpen = true;
+    // Keep the original target alive for the second click of a double-click.
+    btn.setAttribute('aria-expanded','true');
+    btn.insertAdjacentHTML('afterend',switcher.render(snapshot.needsSessionBind, !!snapshot.brief));
+    bindSwitcher(root.querySelector('.brief-menu'),switcher);
+    return;
+  }
+  if (btn.dataset.moreBriefs) return;
   if (btn.dataset.toggleLang) {
     menuOpen = false;
     setLang(lang === 'zh' ? 'en' : 'zh', true);
     return;
   }
-  if (btn.dataset.selectBrief) {
-    const pickedId = btn.dataset.selectBrief;
+  if (btn.dataset.previewBrief) return previewBrief(btn.dataset.previewBrief);
+  if (btn.dataset.backBrief) return backToBriefs();
+  if (btn.dataset.confirmSwitch) {
+    if (e.detail>1) return;
+    const target = switcher?.preview?.data;
+    if (!menuOpen || snapshot.needsSessionBind || !target || target.id!==btn.dataset.confirmSwitch ||
+        switcher.scope!==clipScope()) return;
     menuOpen = false;
-    // Selection is a direct panel action. Never turn a menu click into a chat prompt.
-    // A strict host without a session must not switch the global binding.
-    if (snapshot?.needsSessionBind) {
+    const switched = await runTool('brief_select', {
+      id:target.id, origin:'human', expectedRevision:target.revision,
+      expectedSessionId:snapshot.sessionId || '', expectedBriefId:snapshot.brief?.id || ''
+    });
+    if (switched) {
+      showAttachWarn = false;
+      overridingId = null;
+      clearTimeout(toastTimer);
+      toast = null;
+      syncHint = '';
+      expandedKilledIds.clear();
+      pinnedIds.clear();
+      otherOpen = false;
+      focusId = null;
+      filterMode = 'full';
       render();
-      return;
+    } else if (/^STALE_(BINDING|PREVIEW)/.test(errorText)) {
+      errorText = label('内容或对话已变化，请重新预览后切换。','Brief or chat changed. Preview again to switch.');
+      render();
     }
-    showAttachWarn = false;
-    overridingId = null;
-    clearTimeout(toastTimer);
-    toast = null;
-    syncHint = '';
-    expandedKilledIds.clear();
-    pinnedIds.clear();
-    otherOpen = false;
-    focusId = null;
-    filterMode = 'full';
-    await runTool('brief_select', { id: pickedId, origin: 'human' });
     return;
   }
   if (btn.dataset.renameBrief) {
@@ -1242,24 +1358,40 @@ root.addEventListener('click', async (e) => {
     render();
     return;
   }
-  if (btn.dataset.createBrief) {
+  if (btn.dataset.createBrief || btn.dataset.cancelBrief) {
+    switcher.creating = !!btn.dataset.createBrief;
+    switcher.name = switcher.query.trim();
+    render();
+    return;
+  }
+  if (btn.dataset.submitBrief) {
+    if (!menuOpen || !switcher.creating || snapshot.needsSessionBind || switcher.scope !== clipScope()) return;
+    const title = switcher.name.trim();
     menuOpen = false;
     showAttachWarn = false;
     overridingId = null;
-    const ok = await runTool('brief_create', { title: `${t('newBriefPrefix')} ${(snapshot?.briefs?.length || 0) + 1}` });
+    filterMode = 'full';
+    const ok = await runTool('brief_create', title ? { title } : {});
     if (ok) showToast(t('toastCreated'));
     return;
   }
   if (menuOpen) menuOpen = false;
 
   if (btn.dataset.switchView) {
+    clipPanel = null;
     view = btn.dataset.switchView;
     errorText = '';
     deletingStopId = null;
     render();
     return;
   }
-  if (btn.dataset.filter) { filterMode = btn.dataset.filter; render(); return; }
+  if (btn.dataset.filter) {
+    if (filterMode!==btn.dataset.filter) clipPanel = null;
+    filterMode = btn.dataset.filter;
+    render();
+    root.querySelector('.seg-btn.active')?.focus();
+    return;
+  }
   if (btn.dataset.jumpPending) { jumpToNextPending(); return; }
   if (btn.dataset.toggleKill) {
     const id = btn.dataset.toggleKill;
@@ -1269,7 +1401,7 @@ root.addEventListener('click', async (e) => {
     return;
   }
   if (btn.dataset.exportMd) {
-    menuOpen = false;
+    if (menuOpen) closeSwitcher();
     await doExportMd();
     return;
   }
@@ -1376,7 +1508,7 @@ root.addEventListener('click', async (e) => {
 });
 
 root.addEventListener('dblclick', (e) => {
-  if (!decisionEdit && e.target.closest('.title-switcher')) {
+  if (!busy && !decisionEdit && !editingClip() && !snapshot.needsSessionBind && e.target.closest('.title-switcher')) {
     menuOpen = false;
     renamingTitle = true;
     render();
@@ -1384,7 +1516,7 @@ root.addEventListener('dblclick', (e) => {
 });
 
 async function pollLatestState() {
-  if (clipPage && (!clipPage.clip || clipPage.edit)) return;
+  if (editingClip()) return;
   if (decisionEdit || root.querySelector('.entry-menu')) return;
   if (polling || busy || menuOpen || renamingTitle || overridingId || otherOpen || document.visibilityState !== 'visible') {
     return;
@@ -1397,7 +1529,7 @@ async function pollLatestState() {
   polling = true;
   try {
     const res = await app.callServerTool({ name: 'brief_get_state', arguments: withSessionArgs({}) });
-    if (busy || epoch !== snapshotEpoch || menuOpen || decisionEdit || root.querySelector('.entry-menu')) return;
+    if (busy || epoch !== snapshotEpoch || menuOpen || editingClip() || decisionEdit || root.querySelector('.entry-menu')) return;
     const next = res?.structuredContent;
     if (res?.isError || !next || !('brief' in next)) throw new Error('Invalid snapshot');
     if (refreshWarning) { refreshWarning = false; render(); }

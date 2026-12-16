@@ -591,11 +591,21 @@ export class BriefStore {
     return this.getSnapshot(scope);
   }
 
-  selectBrief(id, { sessionId = null, workspace = null, host = null } = {}) {
+  selectBrief(id, { sessionId = null, workspace = null, host = null, expectedSessionId, expectedBriefId, expectedRevision } = {}) {
     const scope = normalizeScope({ sessionId, workspace, host });
     this.transact((state) => {
+      // Compare and switch inside one transaction. An unbound preview must stay unbound until confirmation.
+      if (expectedSessionId !== undefined && expectedSessionId !== (scope.sessionId || '')) {
+        throw Error('STALE_BINDING: Conversation changed.');
+      }
+      if (expectedBriefId !== undefined && (resolveSessionBrief(state,scope).brief?.id || '') !== expectedBriefId) {
+        throw Error('STALE_BINDING: Current Brief changed. Open the preview again.');
+      }
       const found = state.briefs.find((b) => b.id === id);
       if (!found) throw new Error(`Brief "${id}" not found.`);
+      if (expectedRevision !== undefined && (found.revision || 0) !== expectedRevision) {
+        throw Error('STALE_PREVIEW: Brief changed. Open the preview again.');
+      }
       if (scope.level !== 'global') {
         writeScopeEntry(state, scope, found.id, { updatedAt: new Date().toISOString() });
       } else {

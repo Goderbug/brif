@@ -1,26 +1,8 @@
-/**
- * Host-agnostic Core Bridge for brif (`src/bridge.mjs`).
- *
- * Shared by any host adapter (Antigravity Hook, Claude Code Hook, DSH plugin,
- * or future local desktop App) so context formatting, event consumption, and
- * turn-level deduplication live in exactly one place.
- */
+// Shared context formatting, event consumption and turn-level deduplication.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { BriefStore, formatEventSummary } from './store.mjs';
-
-export const BRIF_TOOL_PREFIXES = ['brief_', 'stop_doing_', 'guardrail_'];
-
-export function isBrifToolName(name) {
-  return typeof name === 'string' && BRIF_TOOL_PREFIXES.some((p) => name.startsWith(p));
-}
-
-export function isBrifServerName(serverName) {
-  if (typeof serverName !== 'string') return false;
-  const s = serverName.toLowerCase();
-  return s === 'brif' || s.includes('brief-card') || s.endsWith('_brif');
-}
 
 export function resolveDefaultDataDir(env = process.env) {
   if (env.BRIF_DATA_DIR && env.BRIF_DATA_DIR.trim()) return env.BRIF_DATA_DIR.trim();

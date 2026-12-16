@@ -57,12 +57,14 @@ export async function withCodex(check) {
 export async function doctor() {
   const flags = execFileSync('codex', ['features','list'], { encoding:'utf8', timeout:10000 });
   let failed = false;
+  let hooksReady = true;
   function report(ok, label, repair) {
     console.log(ok ? 'PASS' : 'FAIL', label, ok ? '' : '— ' + repair);
     if (!ok) failed = true;
   }
   const apps = /^enable_mcp_apps\s+.*true\s*$/m.test(flags);
-  if (!apps) console.log('WARN MCP Apps not confirmed. Check codex features list before enabling experimental UI.');
+  const appFlag = /^enable_mcp_apps\s/m.test(flags);
+  console.log(apps ? 'PASS MCP Apps enabled' : 'WARN MCP Apps not confirmed');
   await withCodex(async rpc => {
     const list = (await rpc('skills/list', {cwds:[process.cwd()], forceReload:true})).data[0];
     const skills = list.skills.filter(s => (s.name === 'brief' || s.name.endsWith(':brief')) && s.enabled);
@@ -74,15 +76,17 @@ export async function doctor() {
       const catalog = (await rpc('hooks/list', {cwds:[process.cwd()]})).data[0];
       for (const event of ['sessionStart','userPromptSubmit']) {
         const hooks = catalog.hooks.filter(h => h.eventName === event && h.command?.includes('/codex-hook.mjs'));
+        if (hooks.length !== 1) hooksReady = false;
         report(hooks.length === 1, 'Brif ' + event + ' (' + hooks.length + ')',
           'Check plugin and project hooks. Keep one registration per event.');
         for (const h of hooks) {
           const ready = h.enabled && ['trusted','managed'].includes(h.trustStatus);
-          console.log(ready ? 'PASS' : 'WARN', event, h.enabled ? h.trustStatus : 'disabled',
-            h.sourcePath, ready ? '' : '— Review and enable in Codex /hooks before relying on sync.');
+          if (!ready) hooksReady = false;
+          console.log(ready ? 'PASS' : 'WARN', event, h.enabled ? h.trustStatus : 'disabled', h.sourcePath);
         }
       }
     } catch {
+      hooksReady = false;
       console.log('UNVERIFIED Hook discovery unavailable. Check Codex version and /hooks.');
     }
     const status = (await rpc('mcpServerStatus/list', {serverName:'brif'})).data[0];
@@ -102,6 +106,18 @@ export async function doctor() {
         'UI content and version', 'Reload the matching server and panel.');
     } else report(false,'UI content','Missing UI resource URI.');
   });
-  console.log('UNVERIFIED Current desktop session. This check starts a fresh server. Reopen stale clients and test a tentative idea in an attached conversation.');
-  if (failed) process.exitCode = 1;
+  console.log('\nBrif ' + version + ' · ' + (failed ? 'Setup incomplete. Resolve the errors above.' :
+    !apps || !hooksReady ? 'Action needed before using the sidebar' : 'Checks passed in a new process'));
+  if (!apps) console.log(appFlag
+    ? '• To use the experimental panel, run: codex features enable enable_mcp_apps'
+    : '• Check MCP Apps availability in your Codex version.');
+  if (!hooksReady) console.log('• In Codex CLI, open /hooks and review Brif’s SessionStart and UserPromptSubmit. Automatic sync needs both hooks enabled and trusted.');
+  if (failed) {
+    console.log('Run the installer with doctor in this project to check again.');
+    process.exitCode = 1;
+  } else {
+    console.log('• Reopen Codex desktop. In a new chat, ask “Open Brif” and click “Apply to chat”.');
+    console.log('• Try “Let’s write a three-step guide. Maybe add a video.” Look for one decision and one pending idea.');
+  }
+  console.log('The current desktop session and automatic capture still need a live chat check.');
 }

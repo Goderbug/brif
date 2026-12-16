@@ -59,7 +59,7 @@ async function main() {
     // 3. Tools metadata
     const tList = await c1.rpc('tools/list');
     const openTool = tList.result.tools.find((t) => t.name === 'brief_open');
-    assert.equal(openTool._meta['com.google.antigravity/ui'].entrypoints[0].type, 'aux_pane');
+    assert.equal(openTool._meta.ui.resourceUri, 'ui://brief-card/app.html');
     assert.ok(tList.result.tools.some((t) => t.name === 'brief_record_delta'));
     assert.ok(tList.result.tools.some((t) => t.name === 'brief_export_md'));
 
@@ -75,7 +75,6 @@ async function main() {
       }
       assert.equal(pane._meta['openai/ui'].preferredModelDisplayMode, 'fullscreen');
       assert.deepEqual(pane._meta['openai/ui'].entrypoints, [{ type: 'thread' }]);
-      assert.equal(pane._meta['com.google.antigravity/ui'], undefined);
       const openedFromTab = await codex.rpc('tools/call', { name: 'brief_open', arguments: {} });
       assert.ok(openedFromTab.result.structuredContent);
       assert.equal(openedFromTab.result.structuredContent.unbound, true);
@@ -90,7 +89,22 @@ async function main() {
       assert.equal((await panel('B', 'brief_get_state')).unbound, true);
       const second = await panel('B', 'brief_create', { title: 'Another draft' });
       await panel('B', 'brief_attach');
-      const picked = await panel('B', 'brief_select', { id: first.brief.id, origin: 'human', sessionId: 'A' });
+      await panel('A','brief_clip_save',{expectedBriefId:first.brief.id,title:'Sample',text:'PRIVATE CLIP BODY', origin:'human'});
+      const beforePreview = await panel('B','brief_get_state');
+      const {preview} = await panel('B','brief_get_state',{previewId:first.brief.id});
+      assert.equal(preview.commits[0].text,'From A');
+      assert.deepEqual(preview.clips,[{title:'Sample'}]);
+      assert(!JSON.stringify(preview).includes('PRIVATE CLIP BODY'));
+      assert.deepEqual(await panel('B','brief_get_state'),beforePreview);
+      const confirm = {id:first.brief.id, origin:'human', sessionId:'A', expectedSessionId:'B',
+        expectedBriefId:second.brief.id, expectedRevision:preview.revision};
+      for (const change of [{expectedSessionId:'A'}, {expectedBriefId:''}, {expectedRevision:-1}]) {
+        const {result}=await codex.rpc('tools/call',{name:'brief_select',arguments:{...confirm,...change},_meta:{threadId:'B'}});
+        assert(result.isError);
+        assert.match(result.content[0].text,/STALE_/);
+        assert.deepEqual(await panel('B','brief_get_state'),beforePreview);
+      }
+      const picked = await panel('B', 'brief_select', confirm);
       assert.equal(picked.brief.commits[0].text, 'From A');
       assert.equal(picked.brief.status, 'draft');
       assert.equal((await panel('A', 'brief_open')).brief.status, 'attached');
