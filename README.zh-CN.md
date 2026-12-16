@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.zh-CN.png" alt="Brif for Codex · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
+  <img src="./assets/brif-readme-banner.zh-CN.png" alt="Brif · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
 </p>
 
 <p align="center">

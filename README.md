@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.png" alt="Brif for Codex · Compound your clarity. Think clearly together. Give your agent a brief to act on. The sidebar shows a three-step guide, a video idea awaiting review and a Clip of the original notes." width="100%">
+  <img src="./assets/brif-readme-banner.png" alt="Brif · Compound your clarity. Think clearly together. Give your agent a brief to act on. The sidebar shows a three-step guide, a video idea awaiting review and a Clip of the original notes." width="100%">
 </p>
 
 <p align="center">
