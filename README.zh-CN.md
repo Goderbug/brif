@@ -1,16 +1,16 @@
 <p align="center">
-  <img src="./assets/brif-readme-banner.zh-CN.png" alt="Brif · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
+  <img src="https://raw.githubusercontent.com/Goderbug/brif/main/assets/brif-readme-banner.zh-CN.png" alt="Brif · Compound your clarity. 越聊越清楚，想清楚就行动。侧栏中已确认写一份三步指南，录视频还待确认，操作笔记已存为摘录。" width="100%">
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> · <a href="#安装">安装</a> · <a href="https://github.com/Goderbug/brif/releases/download/v0.8.0/Brif-demo-0.8.0.mp4">55 秒演示 ↓ MP4</a> · <a href="./assets/media/">截图</a> · <a href="./CHANGELOG.md">更新日志</a>
+  <a href="https://github.com/Goderbug/brif/blob/main/README.md">English</a> · <a href="https://github.com/Goderbug/brif/blob/main/README.zh-CN.md#安装">安装</a> · <a href="https://github.com/Goderbug/brif/releases/download/v0.8.0/Brif-demo-0.8.0.mp4">55 秒演示 ↓ MP4</a> · <a href="https://github.com/Goderbug/brif/tree/main/assets/media">截图</a> · <a href="https://github.com/Goderbug/brif/blob/main/CHANGELOG.md">更新日志</a>
 </p>
 
-**Brif 是 Codex 的决策侧栏。边聊边看清已定的事、待确认的推测和有用的参考。** 当方向足够清晰，就可以把这份 Brief 交给 Agent，开始行动。
+**Brif 是 Codex 桌面端的决策侧栏。边聊边看清已定的事、待确认的推测和有用的参考。** 想清楚后，导出 Markdown 简报，交给 Agent 执行。
 
 ## 从一件拿不准的事开始
 
-[安装](#安装)后打开 Brif，点「应用到对话」。把下面的空白换成你正在犹豫的事。
+[安装 Codex 插件](https://github.com/Goderbug/brif/blob/main/README.zh-CN.md#安装)后打开 Brif，点「应用到对话」。把下面的空白换成你正在犹豫的事。
 
 > 我一直在犹豫＿＿＿＿。先别急着给方案，每次只问一个能帮我决定下一步的问题。
 
@@ -41,6 +41,8 @@
 
 ## 安装
 
+安装包会一起安装本地 MCP 服务、负责记录的 Skill 和同步用的 Hooks。仅添加 MCP 服务无法启用完整的记录流程。
+
 准备好 **Codex 桌面端**、支持插件的 [Codex CLI](https://developers.openai.com/codex/cli/) 和自带 npm 的 Node.js 20+。在项目目录打开终端，用同一条命令安装或升级 Brif。
 
 ```sh
@@ -51,7 +53,7 @@ npx --yes https://github.com/Goderbug/brif/releases/download/v0.8.0/brif-codex-0
 2. **审核两个 Hook。** 在同一目录启动 `codex`，输入 `/hooks`。查看 Brif 的 `SessionStart` 和 `UserPromptSubmit` 命令，信任后即可启用同步。
 3. **试一次记录。** 重启 Codex 桌面端，新开对话说「打开 Brif」，点「应用到对话」。发送「先写一份三步指南，也许再录个视频」。检查是否出现一条已确认的决定和一条可以确认或排除的推测。
 
-如果侧栏打开了却没有记录，把命令末尾的 `setup` 换成 `doctor` 再运行。[手动安装、排查与卸载](./docs/installation.md#中文) · [发布包与校验值](https://github.com/Goderbug/brif/releases/tag/v0.8.0)
+如果侧栏打开了却没有记录，把命令末尾的 `setup` 换成 `doctor` 再运行。[手动安装、排查与卸载](https://github.com/Goderbug/brif/blob/main/docs/installation.md#中文) · [发布包与校验值](https://github.com/Goderbug/brif/releases/tag/v0.8.0)
 
 ## 找回以前的 Brief
 
@@ -60,10 +62,10 @@ npx --yes https://github.com/Goderbug/brif/releases/download/v0.8.0/brif-codex-0
 <details>
 <summary>查看搜索和预览界面</summary>
 
-![搜索历史 Brief，确认切换前保留当前对话的记录状态](./assets/media/switcher.png)
+![搜索历史 Brief，确认切换前保留当前对话的记录状态](https://raw.githubusercontent.com/Goderbug/brif/main/assets/media/switcher.png)
 
 </details>
 
 Brif 默认将文件保存在本机 `~/.brif`。应用后，Codex 会收到这份 Brief 的摘要。摘录原文不进入自动摘要或 Markdown 导出。
 
-[源代码](./src/) · [MIT 许可](./LICENSE)
+[源代码](https://github.com/Goderbug/brif/tree/main/src) · [MIT 许可](https://github.com/Goderbug/brif/blob/main/LICENSE)

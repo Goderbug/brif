@@ -1,7 +1,7 @@
 {
   "name": "brif-mcp",
   "version": "0.8.0",
-  "description": "A Codex sidebar for decisions, AI assumptions and clips. Export a brief your agent can act on.",
+  "description": "Local MCP App for Codex desktop. Review decisions and AI assumptions, save clips and export a Markdown brief. Use the Codex installer for the skill and hooks.",
   "type": "module",
   "license": "MIT",
   "homepage": "https://github.com/Goderbug/brif#readme",
